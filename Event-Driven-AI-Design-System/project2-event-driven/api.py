@@ -3,7 +3,7 @@
 The API never calls the LLM. It records the job, publishes an event, and
 answers 202 Accepted in milliseconds. Workers (worker.py) do the slow part.
 
-Run: .venv\\Scripts\\uvicorn api:app --port 8002
+Run: .venv\\Scripts\\uvicorn api:app --port 8202
 """
 
 import threading

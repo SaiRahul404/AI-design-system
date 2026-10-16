@@ -1,6 +1,6 @@
 """Load test for Project 2: submit N jobs AT ONCE, then watch them drain.
 
-Run (with Redis, the API on port 8002, and at least one worker running):
+Run (with Redis, the API on port 8202, and at least one worker running):
     .venv\\Scripts\\python loadtest.py --requests 20
 """
 
@@ -69,7 +69,7 @@ async def main(requests: int, url: str, timeout: float, deadline: float, poll: f
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--requests", type=int, default=20)
-    parser.add_argument("--url", default="http://127.0.0.1:8002")
+    parser.add_argument("--url", default="http://127.0.0.1:8202")
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--deadline", type=float, default=600.0, help="give up waiting after this many seconds")
     parser.add_argument("--poll", type=float, default=0.5)

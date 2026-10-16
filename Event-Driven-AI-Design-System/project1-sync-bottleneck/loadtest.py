@@ -1,6 +1,6 @@
 """Load test for Project 1: fire N requests AT ONCE and see what survives.
 
-Run (with the API running on port 8001):
+Run (with the API running on port 8201):
     .venv\\Scripts\\python loadtest.py --requests 20
 """
 
@@ -45,7 +45,7 @@ async def main(requests: int, url: str, timeout: float) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--requests", type=int, default=20)
-    parser.add_argument("--url", default="http://127.0.0.1:8001")
+    parser.add_argument("--url", default="http://127.0.0.1:8201")
     parser.add_argument("--timeout", type=float, default=30.0)
     args = parser.parse_args()
     asyncio.run(main(args.requests, args.url, args.timeout))

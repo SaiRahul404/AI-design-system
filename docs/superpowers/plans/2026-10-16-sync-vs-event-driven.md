@@ -19,7 +19,7 @@
 - `.env` is git-ignored; API key is never printed or logged.
 - No Celery, no Kafka, no frameworks hiding queue mechanics.
 - Load tests default to `--requests 20`.
-- Windows/PowerShell commands. Project 1 API on port **8001**, Project 2 API on port **8002**, Redis on **6379**.
+- Windows/PowerShell commands. Project 1 API on port **8201**, Project 2 API on port **8202** (ruled during execution: 8001/8002 are taken by a Docker container on this machine), Redis on **6379**.
 - Unit tests never call the real LLM (fake client / monkeypatch). Live runs are separate, explicit steps.
 
 ## Review Focus
