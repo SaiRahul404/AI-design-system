@@ -1,0 +1,43 @@
+# Event-Driven AI Design System — Learn by Building
+
+The same AI text summarizer, built twice, to *see* why event-driven architecture matters for AI platforms.
+
+| | Project | Idea |
+|---|---|---|
+| 1 | [project1-sync-bottleneck](project1-sync-bottleneck/README.md) | API calls the LLM and waits. Simple, and it breaks under load. |
+| 2 | [project2-event-driven](project2-event-driven/README.md) | API queues the job and replies at once; workers do the LLM work. |
+
+The two projects are fully independent (each has its own venv, `.env`, tests, and load test).
+`llm.py`, `samples.py` and `scoreboard.py` are identical in both, so **the architecture is the only difference**.
+
+## Do them in this order
+
+1. **Project 1:** run Experiments 1–3. Watch latency climb, then requests time out and get lost.
+2. **Project 2:** run the same experiments, then 4 (kill a worker) and 5 (add workers).
+3. Compare the scoreboards below.
+
+## Side-by-side results (measured 2026-10-16, model `gpt-5.6-terra`, about 1.5 s per LLM call)
+
+| Scenario | Project 1 — Synchronous (4 threads) | Project 2 — Event-driven |
+|---|---|---|
+| 100 requests at once | 68 ok, **32 timed out and lost**; users waited up to 29 s for anything | **100/100 accepted in 0.74 s**, 0 lost (1 worker: drained in 171 s; 4 workers: 51 s) |
+| 20 requests, 20% LLM failures | 16 ok, **4 lost** (error returned to user) | **20/20 ok**; failures retried automatically |
+| A worker crashes mid-job | Request lost (no record it existed) | Job **reclaimed** by another worker, 10/10 ok |
+| Need more capacity | Bigger server, still capped by threads | Start another `worker.py`; work splits evenly |
+
+## The one-sentence lesson
+
+> **Synchronous design ties the user's request to the slow, flaky LLM call. Event-driven design
+> separates them with a durable queue, so overload becomes a visible backlog instead of errors,
+> failures become retries instead of lost work, and capacity becomes "add a worker".**
+
+## Ports used on this machine
+Project 1 API `8201`, Project 2 API `8202`, Project 2 Redis `6380`
+(8001/8002/6379 are already used by other containers/services here).
+
+## Where to go next
+- Swap Redis Streams for **Kafka** (`docker compose` + `confluent-kafka`): same ideas (topics, consumer groups, offsets, replay) at bigger scale.
+- Add a **notifier** (WebSocket or webhook) so clients are pushed the result instead of polling.
+- Add a second consumer group (for example, "moderation") on the same stream. Fan-out with zero changes to the API.
+- Add **OpenTelemetry tracing** across API → queue → worker.
+- Look at **Temporal** for multi-step AI workflows and agents (durable execution).

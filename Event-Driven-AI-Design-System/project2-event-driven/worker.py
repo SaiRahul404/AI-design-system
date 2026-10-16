@@ -24,6 +24,7 @@ from jobs import GROUP, STREAM, ensure_group, get_job, get_redis, mark_done, mar
 from llm import get_settings, is_retryable, summarize
 
 REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
+BLOCK_MS = 2000  # how long one read waits for new jobs; must stay below jobs.SOCKET_TIMEOUT_S
 
 
 def process_job(r, job_id: str, summarize_fn=summarize, sleep_fn=time.sleep,
@@ -85,7 +86,7 @@ def run_worker(name: str) -> None:
             print(f"[{name}] reclaimed {claimed[1][:8]} from a dead worker", flush=True)
             batch = [claimed]
         else:
-            response = r.xreadgroup(GROUP, name, {STREAM: ">"}, count=1, block=5000)
+            response = r.xreadgroup(GROUP, name, {STREAM: ">"}, count=1, block=BLOCK_MS)
             batch = [(mid, fields["job_id"]) for _stream, entries in response for mid, fields in entries]
 
         for message_id, job_id in batch:

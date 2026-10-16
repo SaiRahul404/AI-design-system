@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 STREAM = "summarize-jobs"
 GROUP = "summarizers"
 DLQ_STREAM = "summarize-dlq"
+SOCKET_TIMEOUT_S = 10
 
 
 def job_key(job_id: str) -> str:
@@ -27,7 +28,9 @@ def job_key(job_id: str) -> str:
 
 def get_redis() -> redis.Redis:
     load_dotenv(Path(__file__).parent / ".env")
-    return redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6380/0"), decode_responses=True)
+    # Explicit socket timeout: must be longer than the worker's blocking read (worker.BLOCK_MS).
+    return redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6380/0"), decode_responses=True,
+                                socket_timeout=SOCKET_TIMEOUT_S)
 
 
 def ensure_group(r: redis.Redis) -> None:

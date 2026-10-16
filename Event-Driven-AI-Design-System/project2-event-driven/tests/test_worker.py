@@ -110,3 +110,15 @@ def test_reclaim_threshold_too_low_refuses_to_start():
     with pytest.raises(SystemExit, match="RECLAIM_IDLE_MS"):
         check_reclaim_is_safe(60000, max_attempts=3, base_delay_s=1.0, llm_timeout_s=30.0)  # needs > 93s
     check_reclaim_is_safe(120000, max_attempts=3, base_delay_s=1.0, llm_timeout_s=30.0)  # ok
+
+
+def test_blocking_read_is_shorter_than_socket_timeout():
+    # Regression: redis-py 8 defaults to a 5s socket timeout; XREADGROUP block=5000
+    # timed out at the socket and crashed every idle worker.
+    import worker
+    from jobs import get_redis
+
+    socket_timeout = get_redis().connection_pool.connection_kwargs["socket_timeout"]
+
+    assert socket_timeout is not None
+    assert worker.BLOCK_MS / 1000 < socket_timeout
