@@ -1,0 +1,6 @@
+services:
+  redis:
+    image: redis:7
+    # Host port 6380 (not 6379) so it never collides with a locally installed Redis.
+    ports:
+      - "6380:6379"
