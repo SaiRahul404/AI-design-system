@@ -58,7 +58,9 @@ def summarize(text: str, settings: Settings | None = None, client=None) -> str:
     if random.random() < settings.chaos_failure_rate:
         raise ChaosError("chaos: simulated LLM failure")
 
-    client = client or openai.OpenAI(base_url=settings.base_url, api_key=settings.api_key)
+    # max_retries=0: the SDK would otherwise silently retry. We want every failure visible,
+    # so retries happen only where the architecture puts them (project2 worker).
+    client = client or openai.OpenAI(base_url=settings.base_url, api_key=settings.api_key, max_retries=0)
     response = client.chat.completions.create(
         model=settings.model,
         max_tokens=settings.max_tokens,

@@ -43,7 +43,7 @@ def process_job(r, job_id: str, summarize_fn=summarize, sleep_fn=time.sleep,
                 mark_failed(r, job_id, error)
                 return "failed"
             delay = base_delay_s * 2 ** (attempt - 1)
-            print(f"    job {job_id[:8]} attempt {attempt} failed ({error}); retrying in {delay:.0f}s", flush=True)
+            print(f"    job {job_id[:8]} attempt {attempt} failed ({error}); retrying in {delay:g}s", flush=True)
             sleep_fn(delay)
 
 

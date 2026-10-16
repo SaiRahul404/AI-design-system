@@ -51,3 +51,24 @@ def test_redis_down_503():
 
     assert response.status_code == 503
     assert "docker compose up -d" in response.json()["detail"]
+
+
+def test_concurrent_first_requests_set_up_redis_once(monkeypatch):
+    import threading
+    import time
+
+    created = []
+
+    def slow_get_redis():
+        created.append(1)
+        time.sleep(0.05)  # widen the race window
+        return fakeredis.FakeRedis(decode_responses=True)
+
+    monkeypatch.setattr(api, "get_redis", slow_get_redis)
+    monkeypatch.setattr(api, "_redis", None)
+
+    threads = [threading.Thread(target=api.get_r) for _ in range(10)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+
+    assert len(created) == 1

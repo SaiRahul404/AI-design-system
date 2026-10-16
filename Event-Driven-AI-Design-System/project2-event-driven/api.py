@@ -6,6 +6,8 @@ answers 202 Accepted in milliseconds. Workers (worker.py) do the slow part.
 Run: .venv\\Scripts\\uvicorn api:app --port 8002
 """
 
+import threading
+
 import redis
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -17,14 +19,16 @@ REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
 
 app = FastAPI(title="Project 2 - Event-Driven Summarizer")
 _redis = None
+_redis_lock = threading.Lock()  # many requests arrive at once; set up Redis only once
 
 
 def get_r() -> redis.Redis:
     global _redis
-    if _redis is None:
-        r = get_redis()
-        ensure_group(r)  # raises ConnectionError (-> 503) if Redis is down; retried next request
-        _redis = r
+    with _redis_lock:
+        if _redis is None:
+            r = get_redis()
+            ensure_group(r)  # raises ConnectionError (-> 503) if Redis is down; retried next request
+            _redis = r
     return _redis
 
 

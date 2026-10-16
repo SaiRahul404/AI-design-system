@@ -36,3 +36,14 @@ def test_format_scoreboard_shows_dash_for_none():
     assert "SYNC" in table
     accept_line = next(line for line in table.splitlines() if "accept p50" in line)
     assert accept_line.rstrip().endswith("-")
+
+
+def test_summarize_results_event_counts():
+    results = [RequestResult("ok", 2.0, accept_latency_s=0.01) for _ in range(3)]
+    results.append(RequestResult("failed_dlq", None, accept_latency_s=0.01))
+
+    stats = summarize_results(results, wall_time_s=5.0)
+
+    assert stats["dead_lettered"] == 1
+    assert stats["lost"] == 0
+    assert stats["accept_p50_s"] == 0.01

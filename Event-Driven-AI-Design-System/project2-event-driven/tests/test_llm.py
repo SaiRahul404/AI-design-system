@@ -66,3 +66,18 @@ def test_is_retryable():
     assert is_retryable(ChaosError("chaos: simulated LLM failure")) is True
     assert is_retryable(TimeoutError()) is True
     assert is_retryable(auth_error) is False
+
+
+def test_default_client_disables_sdk_hidden_retries(monkeypatch):
+    # Retries must be visible architecture (or visibly absent), not hidden inside the SDK.
+    created = {}
+
+    def fake_openai(**kwargs):
+        created.update(kwargs)
+        return FakeClient()
+
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+
+    summarize("text", settings=make_settings())
+
+    assert created["max_retries"] == 0
