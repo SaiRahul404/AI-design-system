@@ -49,8 +49,13 @@ docker compose up -d        # Redis on localhost:6380 (Docker Desktop must be ru
 .venv\Scripts\python queue_status.py
 ```
 
-Between experiments, `docker compose exec redis redis-cli FLUSHDB` gives you a clean queue.
+Between experiments, `docker compose exec redis redis-cli FLUSHDB` gives you a clean queue
+(running workers notice and recreate their consumer group).
 Restart workers after you change `.env` or environment variables.
+
+> **Heads-up:** `$env:NAME="value"` lasts until you close that PowerShell window, and it only
+> applies to processes started from that window. After an experiment, undo it with
+> `Remove-Item Env:NAME`. A new terminal doesn't have it, so set it again there if needed.
 
 ## Experiments
 
@@ -85,6 +90,7 @@ Start the worker with chaos on: `$env:CHAOS_FAILURE_RATE="0.2"; .venv\Scripts\py
 `attempt 1 failed (ChaosError...); retrying in 1s` and the job succeeds on the next try.
 A job only reaches the dead-letter queue if all 3 attempts fail (0.2³ ≈ 1% of jobs).
 Try `CHAOS_FAILURE_RATE=0.7` to see the DLQ fill up, then inspect it with `queue_status.py`.
+Afterwards: `Remove-Item Env:CHAOS_FAILURE_RATE` in the worker's terminal, then restart the worker.
 
 ### Experiment 4 — Crash recovery (kill a worker mid-job)
 For the demo, shorten the takeover time (the worker refuses values that are unsafe):
@@ -92,7 +98,9 @@ For the demo, shorten the takeover time (the worker refuses values that are unsa
 $env:LLM_TIMEOUT_S="5"; $env:RECLAIM_IDLE_MS="20000"
 ```
 Start `w1`, run `loadtest.py --requests 10`, kill `w1` (Ctrl+C) while `queue_status.py` shows it
-holding a job, then start `w2` with the same settings.
+holding a job, then start `w2` in a terminal where you have run the **same two `$env:` lines**
+(without them, w2 uses the 120 s default and the takeover just takes longer). Afterwards:
+`Remove-Item Env:LLM_TIMEOUT_S, Env:RECLAIM_IDLE_MS`.
 
 Measured: w1 was killed holding job `cb802154`. w2 logged
 `reclaimed cb802154 from a dead worker` → `done attempts=2`. **10/10 succeeded, 0 lost.**

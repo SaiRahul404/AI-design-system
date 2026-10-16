@@ -122,3 +122,24 @@ def test_blocking_read_is_shorter_than_socket_timeout():
 
     assert socket_timeout is not None
     assert worker.BLOCK_MS / 1000 < socket_timeout
+
+
+def test_reclaim_check_counts_chaos_extra_latency():
+    # Review finding: with 30s chaos latency a healthy worker can hold a job ~183s,
+    # so 120s reclaim would steal a live job.
+    from worker import check_reclaim_is_safe
+
+    with pytest.raises(SystemExit, match="RECLAIM_IDLE_MS"):
+        check_reclaim_is_safe(120000, max_attempts=3, base_delay_s=1.0, llm_timeout_s=30.0, chaos_extra_latency_s=30.0)
+
+
+def test_read_next_survives_flushdb(r):
+    # Review finding: FLUSHDB deletes the consumer group; the worker must recreate it, not crash.
+    from worker import read_next
+
+    r.flushdb()
+
+    assert read_next(r, "w1", reclaim_idle_ms=120000, block_ms=10) == []
+    job_id = enqueue_job(r, "text")
+    batch = read_next(r, "w1", reclaim_idle_ms=120000, block_ms=10)
+    assert [job for _mid, job in batch] == [job_id]

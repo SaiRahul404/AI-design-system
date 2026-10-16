@@ -57,13 +57,33 @@ def reclaim_one(r, consumer: str, min_idle_ms: int) -> tuple[str, str] | None:
     return None
 
 
-def check_reclaim_is_safe(reclaim_idle_ms: int, max_attempts: int, base_delay_s: float, llm_timeout_s: float) -> None:
-    # A live worker can hold a job for (all LLM timeouts + all backoffs). Reclaiming
-    # sooner would let a second worker "steal" a job that is still being worked on.
-    worst_case_s = llm_timeout_s * max_attempts + base_delay_s * (2 ** (max_attempts - 1) - 1)
+def check_reclaim_is_safe(reclaim_idle_ms: int, max_attempts: int, base_delay_s: float, llm_timeout_s: float,
+                          chaos_extra_latency_s: float = 0.0) -> None:
+    # A live worker can hold a job for (all LLM timeouts + chaos delays + all backoffs).
+    # Reclaiming sooner would let a second worker "steal" a job that is still being worked on.
+    worst_case_s = ((llm_timeout_s + chaos_extra_latency_s) * max_attempts
+                    + base_delay_s * (2 ** (max_attempts - 1) - 1))
     if reclaim_idle_ms / 1000 <= worst_case_s:
         sys.exit(f"RECLAIM_IDLE_MS={reclaim_idle_ms} is too low: a healthy worker may hold a job "
                  f"for up to {worst_case_s:.0f}s. Set it above {worst_case_s * 1000:.0f}.")
+
+
+def read_next(r, name: str, reclaim_idle_ms: int, block_ms: int = BLOCK_MS) -> list[tuple[str, str]]:
+    """Next (message_id, job_id) to work on: first any job abandoned by a dead worker, else a new one."""
+    try:
+        claimed = reclaim_one(r, name, reclaim_idle_ms)
+        if claimed:
+            print(f"[{name}] reclaimed {claimed[1][:8]} from a dead worker", flush=True)
+            return [claimed]
+        response = r.xreadgroup(GROUP, name, {STREAM: ">"}, count=1, block=block_ms)
+    except redis.exceptions.ResponseError as exc:
+        if "NOGROUP" not in str(exc):
+            raise
+        # The stream/group was deleted (e.g. FLUSHDB between experiments): recreate and carry on.
+        print(f"[{name}] consumer group missing - recreating it", flush=True)
+        ensure_group(r)
+        return []
+    return [(mid, fields["job_id"]) for _stream, entries in response for mid, fields in entries]
 
 
 def run_worker(name: str) -> None:
@@ -71,7 +91,8 @@ def run_worker(name: str) -> None:
     max_attempts = int(os.getenv("MAX_ATTEMPTS", "3"))
     base_delay_s = float(os.getenv("RETRY_BASE_DELAY_S", "1"))
     reclaim_idle_ms = int(os.getenv("RECLAIM_IDLE_MS", "120000"))
-    check_reclaim_is_safe(reclaim_idle_ms, max_attempts, base_delay_s, settings.timeout_s)
+    check_reclaim_is_safe(reclaim_idle_ms, max_attempts, base_delay_s, settings.timeout_s,
+                          settings.chaos_extra_latency_ms / 1000)
 
     r = get_redis()
     try:
@@ -81,15 +102,7 @@ def run_worker(name: str) -> None:
 
     print(f"[{name}] waiting for jobs on '{STREAM}' (model={settings.model}, chaos={settings.chaos_failure_rate})", flush=True)
     while True:
-        claimed = reclaim_one(r, name, reclaim_idle_ms)
-        if claimed:
-            print(f"[{name}] reclaimed {claimed[1][:8]} from a dead worker", flush=True)
-            batch = [claimed]
-        else:
-            response = r.xreadgroup(GROUP, name, {STREAM: ">"}, count=1, block=BLOCK_MS)
-            batch = [(mid, fields["job_id"]) for _stream, entries in response for mid, fields in entries]
-
-        for message_id, job_id in batch:
+        for message_id, job_id in read_next(r, name, reclaim_idle_ms):
             start = time.perf_counter()
             outcome = process_job(r, job_id, summarize_fn=lambda text: summarize(text, settings),
                                   max_attempts=max_attempts, base_delay_s=base_delay_s)

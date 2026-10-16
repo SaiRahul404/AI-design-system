@@ -86,6 +86,9 @@ $env:CHAOS_FAILURE_RATE="0.2"; .venv\Scripts\uvicorn app:app --port 8201
 |---|---|
 | 16 | **4** |
 
+Afterwards, turn chaos off again in that terminal, because `$env:` settings stay set until you close it:
+`Remove-Item Env:CHAOS_FAILURE_RATE`
+
 **Observe:** every LLM hiccup becomes a user-facing error. No retry, no record that the work was
 ever asked for. The user has to notice and try again.
 
