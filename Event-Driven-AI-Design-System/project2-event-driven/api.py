@@ -1,0 +1,52 @@
+"""Project 2: the EVENT-DRIVEN summarizer API.
+
+The API never calls the LLM. It records the job, publishes an event, and
+answers 202 Accepted in milliseconds. Workers (worker.py) do the slow part.
+
+Run: .venv\\Scripts\\uvicorn api:app --port 8002
+"""
+
+import redis
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from jobs import enqueue_job, ensure_group, get_job, get_redis
+
+REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
+
+app = FastAPI(title="Project 2 - Event-Driven Summarizer")
+_redis = None
+
+
+def get_r() -> redis.Redis:
+    global _redis
+    if _redis is None:
+        r = get_redis()
+        ensure_group(r)  # raises ConnectionError (-> 503) if Redis is down; retried next request
+        _redis = r
+    return _redis
+
+
+@app.exception_handler(redis.exceptions.ConnectionError)
+async def redis_down(request: Request, exc: redis.exceptions.ConnectionError):
+    return JSONResponse(status_code=503, content={"detail": REDIS_DOWN})
+
+
+class JobRequest(BaseModel):
+    text: str = Field(min_length=1)
+
+
+@app.post("/jobs", status_code=202)
+def create_job(body: JobRequest, r: redis.Redis = Depends(get_r)):
+    job_id = enqueue_job(r, body.text)  # store + publish event, then return immediately
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/jobs/{job_id}")
+def read_job(job_id: str, r: redis.Redis = Depends(get_r)):
+    job = get_job(r, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="job not found")
+    job.pop("text", None)
+    return {"job_id": job_id, **job}
