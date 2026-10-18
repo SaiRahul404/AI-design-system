@@ -7,10 +7,29 @@ has no embedding model.
 """
 
 import os
+import threading
 from pathlib import Path
 
+import httpx
 import openai
 from dotenv import load_dotenv
+
+# ONE client per process: it keeps the HTTPS connection open between calls.
+# A new client per call meant a new connection per call (~20 s each on this machine's network).
+_client = None
+_client_lock = threading.Lock()
+
+
+def _default_client(api_key: str):
+    global _client
+    with _client_lock:
+        if _client is None:
+            # Some networks stall ~10 s on IPv6 before falling back to IPv4; OPENAI_FORCE_IPV4=true skips that.
+            force_ipv4 = os.getenv("OPENAI_FORCE_IPV4", "").strip().lower() in ("1", "true", "yes", "on")
+            http_client = httpx.Client(transport=httpx.HTTPTransport(local_address="0.0.0.0")) if force_ipv4 else None
+            _client = openai.OpenAI(api_key=api_key, max_retries=0, timeout=30,  # no base_url -> api.openai.com
+                                    http_client=http_client)
+    return _client
 
 
 def embed(text: str, client=None, model: str | None = None) -> tuple[list[float], int]:
@@ -21,6 +40,6 @@ def embed(text: str, client=None, model: str | None = None) -> tuple[list[float]
         api_key = os.getenv("OPENAI_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("Missing required setting: OPENAI_API_KEY (set it in .env)")
-        client = openai.OpenAI(api_key=api_key, max_retries=0, timeout=10)  # no base_url -> api.openai.com
+        client = _default_client(api_key)
     response = client.embeddings.create(model=model, input=text)
     return response.data[0].embedding, response.usage.total_tokens

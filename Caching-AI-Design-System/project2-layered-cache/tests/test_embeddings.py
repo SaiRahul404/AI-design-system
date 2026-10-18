@@ -30,3 +30,59 @@ def test_embed_missing_key_names_variable(monkeypatch):
 
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
         embed("hello")
+
+
+def test_default_client_is_created_once_and_reused(monkeypatch):
+    # Regression: a new client per call meant a new TCP/TLS connection per call,
+    # which took ~20 s each on this machine (slow IPv6 fallback). Reuse = ~0.2 s.
+    import openai
+
+    import embeddings
+
+    created = []
+
+    def fake_openai(**kwargs):
+        created.append(kwargs)
+        return FakeEmbeddingsClient()
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(openai, "OpenAI", fake_openai)
+    monkeypatch.setattr(embeddings, "_client", None)
+
+    embed("one")
+    embed("two")
+
+    assert len(created) == 1
+
+
+def test_force_ipv4_setting_passes_ipv4_http_client(monkeypatch):
+    # On networks where IPv6 to api.openai.com stalls (~10 s per new connection), OPENAI_FORCE_IPV4=true fixes it.
+    import openai
+
+    import embeddings
+
+    created = []
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_FORCE_IPV4", "true")
+    monkeypatch.setattr(openai, "OpenAI", lambda **kw: created.append(kw) or FakeEmbeddingsClient())
+    monkeypatch.setattr(embeddings, "_client", None)
+
+    embed("one")
+
+    assert created[0]["http_client"] is not None
+
+
+def test_ipv4_not_forced_by_default(monkeypatch):
+    import openai
+
+    import embeddings
+
+    created = []
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_FORCE_IPV4", "")
+    monkeypatch.setattr(openai, "OpenAI", lambda **kw: created.append(kw) or FakeEmbeddingsClient())
+    monkeypatch.setattr(embeddings, "_client", None)
+
+    embed("one")
+
+    assert created[0].get("http_client") is None
