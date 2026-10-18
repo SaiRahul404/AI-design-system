@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 
+import numpy as np
 import redis
 
 
@@ -46,3 +47,58 @@ def store(r: redis.Redis, question: str, entry: dict, ttl_s: int, vector: list[f
 
 def record(r: redis.Redis, field: str) -> None:
     r.hincrby("cache:stats", field, 1)
+
+
+# ---------- layer 2: semantic match ----------
+
+def cosine(a: list[float], b: list[float]) -> float:
+    """1.0 = same direction (same meaning), 0.0 = unrelated."""
+    a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    return float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+
+
+def semantic_get(r: redis.Redis, vector: list[float], threshold: float) -> tuple[dict, float] | None:
+    """Compare against EVERY cached question vector (brute force) and return the best match if it's close enough."""
+    best_id, best_score = None, -1.0
+    for eid in r.smembers("cache:vec_ids"):
+        raw = r.get(f"cache:vec:{eid}")
+        if raw is None:  # expired via TTL: drop it from the index
+            r.srem("cache:vec_ids", eid)
+            continue
+        score = cosine(vector, json.loads(raw)["vector"])
+        if score > best_score:
+            best_id, best_score = eid, score
+    if best_id is None or best_score < threshold:
+        return None
+    raw = r.get(f"cache:exact:{best_id}")
+    return (json.loads(raw), best_score) if raw else None
+
+
+# ---------- layer 3: invalidation ----------
+
+def invalidate_topic(r: redis.Redis, topic: str) -> int:
+    """A KB topic changed: delete every cached answer that used it."""
+    ids = r.smembers(f"cache:tag:{topic}")
+    for eid in ids:
+        r.delete(f"cache:exact:{eid}", f"cache:vec:{eid}")
+        r.srem("cache:vec_ids", eid)
+    r.delete(f"cache:tag:{topic}")
+    return len(ids)
+
+
+# ---------- housekeeping ----------
+
+def clear(r: redis.Redis) -> None:
+    keys = list(r.scan_iter("cache:*"))
+    if keys:
+        r.delete(*keys)
+
+
+STAT_FIELDS = ("exact_hits", "semantic_hits", "misses", "invalidated_entries", "errors")
+
+
+def stats(r: redis.Redis) -> dict:
+    counters = r.hgetall("cache:stats")
+    result = {field: int(counters.get(field, 0)) for field in STAT_FIELDS}
+    result["entries"] = sum(1 for _ in r.scan_iter("cache:exact:*"))
+    return result
