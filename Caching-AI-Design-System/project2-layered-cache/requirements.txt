@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+openai
+python-dotenv
+httpx
+numpy
+redis
+pytest
+fakeredis

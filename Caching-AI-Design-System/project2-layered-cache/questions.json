@@ -1,0 +1,76 @@
+{
+  "groups": [
+    {
+      "topic": "refunds",
+      "canonical": "What is your refund policy?",
+      "repeats": ["what is your refund policy?", "What is your refund policy", "  WHAT IS YOUR REFUND POLICY?? "],
+      "paraphrases": ["How do refunds work?", "Can I get my money back for an order?", "How long does it take to receive a refund?", "When will I see the refund on my card?"]
+    },
+    {
+      "topic": "cancellations",
+      "canonical": "How do I cancel my order?",
+      "repeats": ["how do i cancel my order?", "How do I cancel my order", "HOW DO I CANCEL MY  ORDER?"],
+      "paraphrases": ["Can I cancel an order I just placed?", "Is it possible to cancel after ordering?", "What happens if I cancel before it ships?"]
+    },
+    {
+      "topic": "shipping",
+      "canonical": "How long does shipping take?",
+      "repeats": ["how long does shipping take?", "How long does shipping take", "HOW LONG DOES SHIPPING TAKE??"],
+      "paraphrases": ["When will my package arrive?", "How many days is delivery?", "Is shipping free?", "How fast is express delivery?"]
+    },
+    {
+      "topic": "returns",
+      "canonical": "How do I return an item?",
+      "repeats": ["how do i return an item?", "How do I return an item", "  HOW DO I RETURN AN ITEM? "],
+      "paraphrases": ["Can I send back something I bought?", "What is the process for returning a product?", "Do you give a return shipping label?"]
+    },
+    {
+      "topic": "payments",
+      "canonical": "What payment methods do you accept?",
+      "repeats": ["what payment methods do you accept?", "What payment methods do you accept", "WHAT PAYMENT METHODS DO YOU ACCEPT?"],
+      "paraphrases": ["Can I pay with PayPal?", "Which credit cards can I use?", "Do you take Apple Pay?"]
+    },
+    {
+      "topic": "account",
+      "canonical": "How do I reset my password?",
+      "repeats": ["how do i reset my password?", "How do I reset my password", "HOW DO I RESET MY PASSWORD??"],
+      "paraphrases": ["I forgot my password, what should I do?", "How can I change my login password?", "I can't sign in to my account"]
+    },
+    {
+      "topic": "warranty",
+      "canonical": "What does the warranty cover?",
+      "repeats": ["what does the warranty cover?", "What does the warranty cover", "  WHAT DOES THE WARRANTY COVER?"],
+      "paraphrases": ["Is my headphone covered if it stops working?", "How long is the warranty on electronics?", "How do I make a warranty claim?"]
+    },
+    {
+      "topic": "store_hours",
+      "canonical": "What are your opening hours?",
+      "repeats": ["what are your opening hours?", "What are your opening hours", "WHAT ARE YOUR OPENING HOURS?"],
+      "paraphrases": ["When is your store open?", "Are you open on Sundays?", "What time does support start?"]
+    }
+  ],
+  "unique": [
+    {"text": "Do you ship to Mexico?", "topic": "shipping"},
+    {"text": "Can I pay in installments?", "topic": "payments"},
+    {"text": "Do you accept cash on delivery?", "topic": "payments"},
+    {"text": "Are refunds given for shipping fees?", "topic": "refunds"},
+    {"text": "Can I return a gift card?", "topic": "returns"},
+    {"text": "How do I change my delivery address?", "topic": "account"},
+    {"text": "How do I delete my account?", "topic": "account"},
+    {"text": "Does the warranty cover water damage?", "topic": "warranty"},
+    {"text": "Where is your physical store located?", "topic": "store_hours"},
+    {"text": "When is my card charged for an order?", "topic": "payments"},
+    {"text": "Can I exchange an item for a different size?", "topic": "returns"},
+    {"text": "How much does express shipping cost?", "topic": "shipping"},
+    {"text": "Is support available on weekends?", "topic": "store_hours"},
+    {"text": "Will I be charged if I cancel my order?", "topic": "cancellations"}
+  ],
+  "traps": [
+    {"text": "How do I cancel my refund request?", "topic": "refunds"},
+    {"text": "How do I return an order I want to cancel?", "topic": "cancellations"},
+    {"text": "How do I return a broken item under warranty?", "topic": "warranty"},
+    {"text": "What is your return policy?", "topic": "returns"},
+    {"text": "What is your cancellation policy?", "topic": "cancellations"},
+    {"text": "How long does a return take to be refunded?", "topic": "refunds"}
+  ]
+}

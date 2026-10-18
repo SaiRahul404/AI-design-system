@@ -39,5 +39,5 @@ def main(url: str) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="http://127.0.0.1:8301")
+    parser.add_argument("--url", required=True, help="API base URL, e.g. http://127.0.0.1:8301")
     main(parser.parse_args().url)

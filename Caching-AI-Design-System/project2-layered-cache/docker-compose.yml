@@ -1,0 +1,6 @@
+services:
+  redis:
+    image: redis:7
+    # Host port 6381: 6379 (local Redis) and 6380 (event-driven project) are already taken.
+    ports:
+      - "6381:6379"
