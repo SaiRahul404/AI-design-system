@@ -1,0 +1,171 @@
+import fakeredis
+import pytest
+import redis
+from fastapi.testclient import TestClient
+
+import app as app_module
+from app import Config
+from llm import AnswerResult
+
+VECTORS = {
+    "What is your refund policy?": [1.0, 0.0, 0.0],
+    "How do refunds work?": [0.95, 0.312, 0.0],  # cosine ~0.95 with the refund question
+}
+
+
+class FakeLLM:
+    def __init__(self, fail_times=0):
+        self.calls = 0
+        self.fail_times = fail_times
+
+    def __call__(self, question, kb):
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise ValueError("LLM reply is not JSON")
+        return AnswerResult("Within 30 days.", "refunds", ["refunds"], 1000, 30, 0)
+
+
+class FakeEmbed:
+    def __init__(self, fail=False):
+        self.calls = 0
+        self.fail = fail
+
+    def __call__(self, text):
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("Missing required setting: OPENAI_API_KEY (set it in .env)")
+        return VECTORS.get(text, [0.0, 0.0, 1.0]), 7
+
+
+class DownRedis:
+    def __getattr__(self, name):
+        def fail(*args, **kwargs):
+            raise redis.exceptions.ConnectionError("connection refused")
+        return fail
+
+
+@pytest.fixture
+def setup(monkeypatch):
+    r = fakeredis.FakeRedis(decode_responses=True)
+    llm, emb = FakeLLM(), FakeEmbed()
+    monkeypatch.setattr(app_module, "KB", dict(app_module.KB))
+    monkeypatch.setattr(app_module, "CONFIG", Config(ttl_s=60, semantic_enabled=True, threshold=0.90, invalidate_on_update=True))
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "embed", emb)
+    app_module.app.dependency_overrides[app_module.get_r] = lambda: r
+    yield TestClient(app_module.app), llm, emb, monkeypatch
+    app_module.app.dependency_overrides.clear()
+
+
+def ask(client, question):
+    return client.post("/ask", json={"question": question}).json()
+
+
+def test_second_identical_question_is_exact_hit(setup):
+    client, llm, emb, _ = setup
+
+    first = ask(client, "What is your refund policy?")
+    second = ask(client, "  what is your REFUND policy ")
+
+    assert (first["source"], second["source"]) == ("llm", "exact")
+    assert second["answer"] == "Within 30 days."
+    assert second["tokens"]["prompt"] == 0
+    assert llm.calls == 1
+
+
+def test_paraphrase_is_semantic_hit(setup):
+    client, llm, emb, _ = setup
+
+    ask(client, "What is your refund policy?")
+    body = ask(client, "How do refunds work?")
+
+    assert body["source"] == "semantic"
+    assert body["similarity"] == pytest.approx(0.95, abs=0.001)
+    assert body["matched_question"] == "What is your refund policy?"
+    assert body["tokens"]["embedding"] == 7 and body["embedding_calls"] == 1
+    assert llm.calls == 1
+
+
+def test_semantic_disabled_goes_to_llm(setup):
+    client, llm, emb, monkeypatch = setup
+    monkeypatch.setattr(app_module, "CONFIG", Config(ttl_s=60, semantic_enabled=False, threshold=0.90, invalidate_on_update=True))
+
+    ask(client, "What is your refund policy?")
+    body = ask(client, "How do refunds work?")
+
+    assert body["source"] == "llm"
+    assert emb.calls == 0
+
+
+def test_redis_down_still_answers(setup):
+    client, llm, emb, _ = setup
+    app_module.app.dependency_overrides[app_module.get_r] = lambda: DownRedis()
+
+    response = client.post("/ask", json={"question": "What is your refund policy?"})
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "llm"
+    assert response.json()["cache_error"] is True
+
+
+def test_embedding_failure_falls_back(setup):
+    client, llm, _, monkeypatch = setup
+    monkeypatch.setattr(app_module, "embed", FakeEmbed(fail=True))
+
+    first = ask(client, "What is your refund policy?")
+    second = ask(client, "What is your refund policy?")
+
+    assert (first["source"], first["cache_error"]) == ("llm", True)
+    assert second["source"] == "exact"  # the exact layer still works without embeddings
+
+
+def test_llm_failure_is_not_cached(setup):
+    client, _, _, monkeypatch = setup
+    llm = FakeLLM(fail_times=1)
+    monkeypatch.setattr(app_module, "answer", llm)
+
+    assert client.post("/ask", json={"question": "What is your refund policy?"}).status_code == 502
+    assert ask(client, "What is your refund policy?")["source"] == "llm"
+    assert llm.calls == 2
+
+
+def test_put_invalidates_when_enabled(setup):
+    client, llm, _, _ = setup
+    ask(client, "What is your refund policy?")
+
+    update = client.put("/kb/refunds", json={"text": "Refunds within 45 days."}).json()
+
+    assert update["invalidated"] == 1
+    assert ask(client, "What is your refund policy?")["source"] == "llm"
+    assert ask(client, "How do refunds work?")["source"] == "semantic"  # re-cached with the fresh answer
+
+
+def test_put_does_not_invalidate_when_disabled(setup):
+    client, _, _, monkeypatch = setup
+    monkeypatch.setattr(app_module, "CONFIG", Config(ttl_s=60, semantic_enabled=True, threshold=0.90, invalidate_on_update=False))
+    ask(client, "What is your refund policy?")
+
+    update = client.put("/kb/refunds", json={"text": "Refunds within 45 days."}).json()
+
+    assert update["invalidated"] == 0
+    assert ask(client, "What is your refund policy?")["source"] == "exact"  # STALE answer served
+
+
+def test_put_unknown_topic_404(setup):
+    client, _, _, _ = setup
+    ask(client, "What is your refund policy?")
+
+    assert client.put("/kb/pizza", json={"text": "x"}).status_code == 404
+    assert ask(client, "What is your refund policy?")["source"] == "exact"
+
+
+def test_cache_stats_and_clear(setup):
+    client, _, _, _ = setup
+    ask(client, "What is your refund policy?")
+    ask(client, "What is your refund policy?")
+
+    stats = client.get("/cache/stats").json()
+    assert (stats["exact_hits"], stats["misses"], stats["entries"]) == (1, 1, 1)
+
+    assert client.delete("/cache").json() == {"cleared": True}
+    assert client.get("/cache/stats").json()["entries"] == 0
