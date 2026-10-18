@@ -33,7 +33,7 @@ async def ask_one(client, url, i, question, gate) -> AskResult:
     body = response.json()
     wrong = body["primary_topic"] != question.expected_topic
     extra = f" sim={body['similarity']:.3f}" if body.get("similarity") is not None else ""
-    print(f"  #{i:>3} {body['source']:<8} {latency:6.2f}s  {body['primary_topic']:<13}"
+    print(f"  #{i:>3} {body['source']:<8} {latency:6.2f}s  {body['primary_topic']:<14}"
           f"{'WRONG (expected ' + question.expected_topic + ')' if wrong else 'ok'}{extra}  | {question.text}")
     tokens = body["tokens"]
     return AskResult(body["source"], latency, tokens["prompt"], tokens["completion"], tokens["cached_prompt"],
