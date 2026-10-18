@@ -79,11 +79,15 @@ def semantic_get(r: redis.Redis, vector: list[float], threshold: float) -> tuple
 def invalidate_topic(r: redis.Redis, topic: str) -> int:
     """A KB topic changed: delete every cached answer that used it."""
     ids = r.smembers(f"cache:tag:{topic}")
+    deleted = 0
     for eid in ids:
-        r.delete(f"cache:exact:{eid}", f"cache:vec:{eid}")
+        deleted += r.delete(f"cache:exact:{eid}") > 0  # count only entries that hadn't already expired
+        r.delete(f"cache:vec:{eid}")
         r.srem("cache:vec_ids", eid)
-    r.delete(f"cache:tag:{topic}")
-    return len(ids)
+    if ids:
+        # Remove only the ids we just handled: an entry tagged a moment ago by another request stays tagged.
+        r.srem(f"cache:tag:{topic}", *ids)
+    return deleted
 
 
 # ---------- housekeeping ----------

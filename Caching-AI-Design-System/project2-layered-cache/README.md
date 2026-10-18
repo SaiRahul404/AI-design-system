@@ -133,6 +133,19 @@ answers where a mistake is costly.
 expires. Tag-based invalidation deletes exactly the answers that used the `refunds` topic, and
 leaves the others cached.
 
+**Two invalidation pitfalls this code handles (found in review):**
+- **An answer in flight during a change.** A request reads the *old* refund policy, waits about
+  1.7 s for the LLM, and a `PUT /kb/refunds` lands in between. Without a guard, that old answer
+  would be cached *after* invalidation had already run, and served as stale for an hour. The guard
+  is `KB_VERSION`: each KB change increments it, and a request whose version changed while it
+  waited does not cache its answer.
+- **A tag added during invalidation.** Invalidation removes only the ids it actually read from the
+  tag set, so an answer tagged at that very moment isn't silently forgotten.
+
+**One limit no code can fix:** invalidation is only as good as the tags. An answer is tagged with
+the topics the *LLM said* it used. If an answer quoted the refund window but the LLM tagged it
+only `returns`, a refunds change won't delete it, and the TTL is the backstop.
+
 ### Experiment 6 — TTL (`CACHE_TTL_S=20`)
 
 | step | source | latency |

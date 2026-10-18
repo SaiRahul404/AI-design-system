@@ -77,3 +77,28 @@ def test_clear_and_stats(r):
 
     assert stats(r)["entries"] == 0
     assert stats(r)["exact_hits"] == 0
+
+
+def test_invalidate_counts_only_entries_that_still_existed(r):
+    # Review finding: tag sets outlive their entries (no TTL), so "1 invalidated" was reported for nothing.
+    store(r, REFUNDS["question"], REFUNDS, ttl_s=60, vector=[1.0, 0.0])
+    r.delete(*r.keys("cache:exact:*"), *r.keys("cache:vec:*"))  # as if the TTL had expired
+
+    assert invalidate_topic(r, "refunds") == 0
+
+
+def test_invalidate_keeps_ids_tagged_during_invalidation():
+    # Review finding: deleting the whole tag set wiped ids added between reading and deleting it.
+    class RacyRedis(fakeredis.FakeRedis):
+        def smembers(self, name):
+            members = super().smembers(name)
+            if name == "cache:tag:refunds":
+                super().sadd(name, "stored-meanwhile")  # another request tags a fresh entry right now
+            return members
+
+    r = RacyRedis(decode_responses=True)
+    store(r, REFUNDS["question"], REFUNDS, ttl_s=60)
+
+    invalidate_topic(r, "refunds")
+
+    assert r.smembers("cache:tag:refunds") == {"stored-meanwhile"}

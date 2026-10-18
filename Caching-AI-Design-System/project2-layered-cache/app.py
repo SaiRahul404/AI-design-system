@@ -11,6 +11,7 @@ Run: .venv\\Scripts\\uvicorn app:app --port 8302
 """
 
 import json
+import logging
 import os
 import threading
 import time
@@ -49,6 +50,10 @@ CONFIG = Config(
     invalidate_on_update=_flag("INVALIDATE_ON_UPDATE", "true"),
 )
 KB: dict[str, str] = json.loads((Path(__file__).parent / "kb.json").read_text(encoding="utf-8"))
+# Bumped on every KB change. A request that started before a change must not cache its answer:
+# it was built from the OLD facts, and invalidation has already run.
+KB_VERSION = 0
+log = logging.getLogger("uvicorn.error")  # shows up in the uvicorn console
 
 app = FastAPI(title="Project 2 - Support bot, layered cache")
 _redis = None
@@ -107,6 +112,7 @@ def _try_record(r, field: str) -> None:
 @app.post("/ask")
 def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
     start, question, cfg = time.perf_counter(), body.question, CONFIG
+    kb_version = KB_VERSION  # which version of the facts this request is answering from
     redis_ok, cache_error = True, False
     vector, emb_tokens, emb_calls = None, 0, 0
 
@@ -116,7 +122,8 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
         if entry:
             cache.record(r, "exact_hits")
             return _response(entry, "exact", start)
-    except redis.exceptions.RedisError:
+    except redis.exceptions.RedisError as exc:
+        log.warning("cache: Redis failed on exact lookup, answering without cache: %s", type(exc).__name__)
         redis_ok, cache_error = False, True
 
     # Layer 2: semantic match
@@ -124,7 +131,8 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
         try:
             vector, emb_tokens = embed(question)
             emb_calls = 1
-        except Exception:  # bad key, network, rate limit... skip the semantic layer
+        except Exception as exc:  # bad key, network, rate limit... skip the semantic layer
+            log.warning("cache: embedding failed, skipping semantic cache: %s: %s", type(exc).__name__, exc)
             cache_error = True
         if vector is not None and redis_ok:
             try:
@@ -134,8 +142,10 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
                     cache.record(r, "semantic_hits")
                     return _response(entry, "semantic", start, embedding_tokens=emb_tokens,
                                      embedding_calls=emb_calls, cache_error=cache_error, similarity=similarity)
-            except redis.exceptions.RedisError:
-                redis_ok, cache_error = False, True
+            except Exception as exc:  # Redis down, or e.g. vectors from a different EMBEDDING_MODEL
+                log.warning("cache: semantic lookup failed, answering without cache: %s: %s", type(exc).__name__, exc)
+                redis_ok = not isinstance(exc, redis.exceptions.RedisError)
+                cache_error = True
 
     # Layer 3: the LLM (full price). A failure here is never cached.
     try:
@@ -147,8 +157,12 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
     if redis_ok:
         try:
             cache.record(r, "misses")
-            cache.store(r, question, entry, cfg.ttl_s, vector)
-        except redis.exceptions.RedisError:
+            if kb_version == KB_VERSION:
+                cache.store(r, question, entry, cfg.ttl_s, vector)
+            else:  # the KB changed while the LLM was answering: this answer may use the OLD facts
+                log.info("cache: KB changed during this request, not caching the answer")
+        except redis.exceptions.RedisError as exc:
+            log.warning("cache: Redis failed on store: %s", type(exc).__name__)
             cache_error = True
     if cache_error:
         _try_record(r, "errors")
@@ -174,14 +188,17 @@ def read_topic(topic: str):
 def update_topic(topic: str, body: KBUpdate, r: redis.Redis = Depends(get_r)):
     if topic not in KB:
         raise HTTPException(status_code=404, detail=f"unknown topic {topic!r}")
+    global KB_VERSION
     KB[topic] = body.text
+    KB_VERSION += 1  # in-flight requests that read the old facts will now skip caching
     invalidated, cache_error = 0, False
     if CONFIG.invalidate_on_update:
         try:
             invalidated = cache.invalidate_topic(r, topic)  # cached answers built on the old fact are now wrong
             for _ in range(invalidated):
                 cache.record(r, "invalidated_entries")
-        except redis.exceptions.RedisError:
+        except redis.exceptions.RedisError as exc:
+            log.warning("cache: Redis failed on invalidation, cached answers may be STALE: %s", type(exc).__name__)
             cache_error = True
     return {"topic": topic, "text": body.text, "invalidated": invalidated, "cache_error": cache_error}
 

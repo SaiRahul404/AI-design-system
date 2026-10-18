@@ -98,3 +98,14 @@ def test_default_client_disables_sdk_retries(monkeypatch):
     answer("q", KB, settings=make_settings())
 
     assert created["max_retries"] == 0
+
+
+def test_parse_answer_rejects_null_answer():
+    # Review finding: str(None) == "None" slipped past the empty check and got cached.
+    with pytest.raises(ValueError):
+        parse_answer('{"answer": null, "primary_topic": "refunds", "topics": []}', TOPICS)
+
+
+def test_parse_answer_rejects_non_object_json():
+    with pytest.raises(ValueError):
+        parse_answer('["refunds"]', TOPICS)

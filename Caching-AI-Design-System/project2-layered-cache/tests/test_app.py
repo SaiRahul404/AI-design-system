@@ -169,3 +169,44 @@ def test_cache_stats_and_clear(setup):
 
     assert client.delete("/cache").json() == {"cleared": True}
     assert client.get("/cache/stats").json()["entries"] == 0
+
+
+def test_semantic_lookup_failure_falls_back(setup):
+    # Review finding: e.g. EMBEDDING_MODEL changed -> cached vectors of another length -> ValueError -> 500.
+    client, llm, _, monkeypatch = setup
+
+    def broken(*args, **kwargs):
+        raise ValueError("shapes (3,) and (2,) not aligned")
+
+    monkeypatch.setattr(app_module.cache, "semantic_get", broken)
+
+    response = client.post("/ask", json={"question": "What is your refund policy?"})
+
+    assert response.status_code == 200
+    assert (response.json()["source"], response.json()["cache_error"]) == ("llm", True)
+
+
+def test_answer_computed_before_kb_change_is_not_cached(setup):
+    # Review finding: a request that read the OLD KB must not store its answer after PUT invalidated.
+    client, _, _, monkeypatch = setup
+
+    def llm_while_kb_changes(question, kb):
+        client.put("/kb/refunds", json={"text": "Refunds within 45 days."})  # PUT lands mid-request
+        return AnswerResult("Within 30 days.", "refunds", ["refunds"], 1000, 30, 0)
+
+    monkeypatch.setattr(app_module, "answer", llm_while_kb_changes)
+    ask(client, "What is your refund policy?")
+    monkeypatch.setattr(app_module, "answer", FakeLLM())
+
+    assert ask(client, "What is your refund policy?")["source"] == "llm"  # old answer was not cached
+
+
+def test_cache_errors_are_logged(setup, caplog):
+    client, _, _, monkeypatch = setup
+    monkeypatch.setattr(app_module, "embed", FakeEmbed(fail=True))
+
+    with caplog.at_level("WARNING"):
+        ask(client, "What is your refund policy?")
+
+    assert "embedding failed" in caplog.text
+    assert "RuntimeError" in caplog.text

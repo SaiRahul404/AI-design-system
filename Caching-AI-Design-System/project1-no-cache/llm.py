@@ -74,7 +74,10 @@ def parse_answer(content: str, kb_topics: set[str]) -> tuple[str, str, list[str]
     except json.JSONDecodeError as exc:
         raise ValueError(f"LLM reply is not JSON: {content[:80]!r}") from exc
 
-    answer_text = str(data.get("answer", "")).strip()
+    if not isinstance(data, dict):
+        raise ValueError(f"LLM reply is not a JSON object: {content[:80]!r}")
+    raw_answer = data.get("answer")
+    answer_text = raw_answer.strip() if isinstance(raw_answer, str) else ""  # null/number -> treated as empty
     primary = str(data.get("primary_topic", "")).strip()
     if not answer_text:
         raise ValueError("LLM reply has an empty answer")
