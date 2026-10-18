@@ -37,6 +37,11 @@ class Config:
     semantic_enabled: bool
     threshold: float
     invalidate_on_update: bool
+    # Stampede protection: on a miss, one request asks the LLM while identical requests wait for it.
+    stampede_protection: bool = True
+    lock_ttl_ms: int = 35000   # longer than one LLM call; auto-frees the lock if its holder crashes
+    wait_s: float = 35.0       # how long a waiting request waits before calling the LLM itself
+    poll_s: float = 0.05
 
 
 def _flag(name: str, default: str) -> bool:
@@ -48,6 +53,7 @@ CONFIG = Config(
     semantic_enabled=_flag("SEMANTIC_ENABLED", "true"),
     threshold=float(os.getenv("SEMANTIC_THRESHOLD", "0.90")),
     invalidate_on_update=_flag("INVALIDATE_ON_UPDATE", "true"),
+    stampede_protection=_flag("STAMPEDE_PROTECTION", "true"),
 )
 KB: dict[str, str] = json.loads((Path(__file__).parent / "kb.json").read_text(encoding="utf-8"))
 # Bumped on every KB change. A request that started before a change must not cache its answer:
@@ -109,6 +115,14 @@ def _try_record(r, field: str) -> None:
         pass
 
 
+def _release(r, question: str, token: str | None) -> None:
+    if token:
+        try:
+            cache.release_lock(r, question, token)
+        except redis.exceptions.RedisError:
+            pass  # it expires on its own
+
+
 @app.post("/ask")
 def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
     start, question, cfg = time.perf_counter(), body.question, CONFIG
@@ -147,10 +161,28 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
                 redis_ok = not isinstance(exc, redis.exceptions.RedisError)
                 cache_error = True
 
+    # Stampede protection: if an identical question is already being asked, wait for its answer.
+    lock_token = None
+    if cfg.stampede_protection and redis_ok:
+        try:
+            lock_token = cache.acquire_lock(r, question, cfg.lock_ttl_ms)
+            if lock_token is None:  # someone else holds the lock -> they're asking the LLM right now
+                entry = cache.wait_for_entry(r, question, cfg.wait_s, cfg.poll_s)
+                if entry:
+                    cache.record(r, "coalesced")
+                    body = _response(entry, "exact", start, embedding_tokens=emb_tokens,
+                                     embedding_calls=emb_calls, cache_error=cache_error)
+                    return {**body, "coalesced": True}
+                log.warning("cache: waited %.0fs for another request's answer, calling the LLM myself", cfg.wait_s)
+        except redis.exceptions.RedisError as exc:
+            log.warning("cache: Redis failed on stampede lock: %s", type(exc).__name__)
+            redis_ok, cache_error = False, True
+
     # Layer 3: the LLM (full price). A failure here is never cached.
     try:
         result = answer(question, KB)
     except Exception as exc:
+        _release(r, question, lock_token)  # let the next request try straight away
         raise HTTPException(status_code=502, detail=f"LLM call failed: {type(exc).__name__}")
     entry = {"question": question, "answer": result.answer,
              "primary_topic": result.primary_topic, "topics": result.topics}
@@ -164,6 +196,7 @@ def ask(body: AskRequest, r: redis.Redis = Depends(get_r)):
         except redis.exceptions.RedisError as exc:
             log.warning("cache: Redis failed on store: %s", type(exc).__name__)
             cache_error = True
+    _release(r, question, lock_token)
     if cache_error:
         _try_record(r, "errors")
     tokens = {"prompt": result.prompt_tokens, "completion": result.completion_tokens,

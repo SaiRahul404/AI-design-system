@@ -5,7 +5,8 @@ Redis keys:
   cache:vec:<id>     JSON {question, vector} for the semantic search, same TTL                (layer 2)
   cache:vec_ids      SET of ids that have a vector (the "index" the semantic search scans)
   cache:tag:<topic>  SET of ids whose answer used that KB topic                            (layer 3)
-  cache:stats        HASH of counters (exact_hits, semantic_hits, misses, invalidated_entries, errors)
+  cache:lock:<id>    "I'm asking the LLM for this question right now" (stampede protection), auto-expires
+  cache:stats        HASH of counters (exact_hits, semantic_hits, misses, coalesced, invalidated_entries, errors)
 
 <id> = sha256 of the normalized question, so "What is X?" and "  what is x " share one entry.
 """
@@ -13,6 +14,8 @@ Redis keys:
 import hashlib
 import json
 import re
+import time
+import uuid
 
 import numpy as np
 import redis
@@ -98,7 +101,7 @@ def clear(r: redis.Redis) -> None:
         r.delete(*keys)
 
 
-STAT_FIELDS = ("exact_hits", "semantic_hits", "misses", "invalidated_entries", "errors")
+STAT_FIELDS = ("exact_hits", "semantic_hits", "misses", "coalesced", "invalidated_entries", "errors")
 
 
 def stats(r: redis.Redis) -> dict:
@@ -106,3 +109,42 @@ def stats(r: redis.Redis) -> dict:
     result = {field: int(counters.get(field, 0)) for field in STAT_FIELDS}
     result["entries"] = sum(1 for _ in r.scan_iter("cache:exact:*"))
     return result
+
+
+# ---------- stampede protection (single-flight across processes) ----------
+
+def acquire_lock(r: redis.Redis, question: str, ttl_ms: int) -> str | None:
+    """Try to become THE request that asks the LLM for this question. Returns a token, or None if taken.
+
+    SET ... NX = only if nobody holds it; PX = auto-expire, so a crashed holder can't block forever.
+    """
+    token = uuid.uuid4().hex
+    return token if r.set(f"cache:lock:{entry_id(question)}", token, nx=True, px=ttl_ms) else None
+
+
+def release_lock(r: redis.Redis, question: str, token: str) -> None:
+    """Release only our own lock (it may have expired and been taken by someone else meanwhile).
+
+    Production code does this check-and-delete atomically with a small Lua script; get + delete is
+    kept here for readability (the gap between them is tiny).
+    """
+    key = f"cache:lock:{entry_id(question)}"
+    if r.get(key) == token:
+        r.delete(key)
+
+
+def wait_for_entry(r: redis.Redis, question: str, timeout_s: float, poll_s: float = 0.05) -> dict | None:
+    """Someone else is asking the LLM: poll the exact cache until their answer appears, or give up.
+
+    Stops early if the lock disappears without an answer (the holder's LLM call failed).
+    """
+    lock_key = f"cache:lock:{entry_id(question)}"
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        entry = exact_get(r, question)
+        if entry:
+            return entry
+        if not r.exists(lock_key):
+            return exact_get(r, question)  # one last look: the holder stores first, then releases
+        time.sleep(poll_s)
+    return None

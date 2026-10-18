@@ -1,3 +1,6 @@
+import threading
+import time
+
 import fakeredis
 import pytest
 import redis
@@ -210,3 +213,112 @@ def test_cache_errors_are_logged(setup, caplog):
 
     assert "embedding failed" in caplog.text
     assert "RuntimeError" in caplog.text
+
+
+# ---------- stampede protection ----------
+
+class SlowLLM(FakeLLM):
+    """Takes a while, like the real LLM, so concurrent requests overlap."""
+
+    def __init__(self, delay_s=0.3, fail_times=0):
+        super().__init__(fail_times)
+        self.delay_s = delay_s
+        self.lock = threading.Lock()
+
+    def __call__(self, question, kb):
+        with self.lock:
+            self.calls += 1
+            calls = self.calls
+        time.sleep(self.delay_s)
+        if calls <= self.fail_times:
+            raise ValueError("LLM reply is not JSON")
+        return AnswerResult("No, US and Canada only.", "shipping", ["shipping"], 1000, 30, 0)
+
+
+def burst(question, n, r):
+    """n users asking the same new question at the same moment (calls the endpoint function directly)."""
+    results, start = [None] * n, threading.Barrier(n)
+
+    def user(i):
+        start.wait()
+        try:
+            results[i] = app_module.ask(app_module.AskRequest(question=question), r)
+        except Exception as exc:  # HTTPException etc.
+            results[i] = exc
+
+    threads = [threading.Thread(target=user, args=(i,)) for i in range(n)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    return results
+
+
+def stampede_config(on, wait_s=5.0):
+    return Config(ttl_s=60, semantic_enabled=False, threshold=0.90, invalidate_on_update=True,
+                  stampede_protection=on, lock_ttl_ms=5000, wait_s=wait_s, poll_s=0.02)
+
+
+def test_burst_without_protection_calls_llm_for_everyone(setup):
+    _, _, _, monkeypatch = setup
+    llm, r = SlowLLM(), fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "CONFIG", stampede_config(on=False))
+
+    results = burst("Do you ship to Mexico?", 5, r)
+
+    assert llm.calls == 5  # the stampede: 5 LLM calls for one question
+
+
+def test_burst_with_protection_calls_llm_once(setup):
+    _, _, _, monkeypatch = setup
+    llm, r = SlowLLM(), fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "CONFIG", stampede_config(on=True))
+
+    results = burst("Do you ship to Mexico?", 5, r)
+
+    assert llm.calls == 1
+    assert sorted(res["source"] for res in results) == ["exact", "exact", "exact", "exact", "llm"]
+    assert all(res["answer"] == "No, US and Canada only." for res in results)
+    assert sum(1 for res in results if res.get("coalesced")) == 4
+    assert app_module.cache.stats(r)["coalesced"] == 4
+
+
+def test_waiters_fall_back_when_lock_holder_died(setup):
+    _, _, _, monkeypatch = setup
+    llm, r = SlowLLM(delay_s=0), fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "CONFIG", stampede_config(on=True, wait_s=0.2))
+    app_module.cache.acquire_lock(r, "Do you ship to Mexico?", ttl_ms=60000)  # a holder that crashed
+
+    result = app_module.ask(app_module.AskRequest(question="Do you ship to Mexico?"), r)
+
+    assert result["source"] == "llm"  # waited 0.2 s, then answered anyway (fail-open)
+    assert llm.calls == 1
+
+
+def test_lock_released_when_llm_fails(setup):
+    _, _, _, monkeypatch = setup
+    llm, r = SlowLLM(delay_s=0, fail_times=1), fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "CONFIG", stampede_config(on=True, wait_s=5.0))
+
+    with pytest.raises(app_module.HTTPException):
+        app_module.ask(app_module.AskRequest(question="Do you ship to Mexico?"), r)
+    started = time.perf_counter()
+    result = app_module.ask(app_module.AskRequest(question="Do you ship to Mexico?"), r)
+
+    assert result["source"] == "llm"
+    assert time.perf_counter() - started < 1.0  # did not wait for a lock left behind
+
+
+def test_waiters_do_not_hang_when_lock_holder_llm_fails(setup):
+    _, _, _, monkeypatch = setup
+    llm, r = SlowLLM(delay_s=0.3, fail_times=1), fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr(app_module, "answer", llm)
+    monkeypatch.setattr(app_module, "CONFIG", stampede_config(on=True, wait_s=10.0))
+
+    started = time.perf_counter()
+    results = burst("Do you ship to Mexico?", 3, r)
+
+    assert time.perf_counter() - started < 3.0  # nobody waited the full 10 s
+    assert sum(1 for res in results if isinstance(res, dict) and res["source"] == "llm") >= 1

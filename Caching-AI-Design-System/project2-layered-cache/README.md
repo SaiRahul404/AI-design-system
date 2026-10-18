@@ -13,6 +13,8 @@ question ─▶ ① exact cache ──hit──▶ answer       ~6 ms, 0 tokens
            ③ LLM ─▶ store in ① + ② (tagged by KB topic) ─▶ answer     ~1.7 s, ~530 prompt tokens
 
 PUT /kb/{topic} ─▶ invalidate: delete every cached answer tagged with that topic
+
+miss + an identical question already being asked ─▶ wait for ITS answer (stampede protection)
 ```
 
 If Redis or the embedding API fails, the request **still gets answered** by the LLM (fail-open), and
@@ -30,6 +32,7 @@ the failure is counted as a "cache error".
 | **Tag-based invalidation** | When a fact changes, delete exactly the answers built on it | `cache.py` `invalidate_topic`, `app.py` `update_topic` |
 | **Fail-open** | The cache can make things faster, but never makes them fail | `app.py` `ask` (`cache_error`) |
 | **Never cache failures** | An LLM error or unparseable reply is never stored | `app.py` `ask` (502 before `store`) |
+| **Stampede protection (single-flight)** | Many users asking the same new question at once cause ONE LLM call, not many | `cache.py` `acquire_lock`, `wait_for_entry`; `app.py` `ask` |
 
 ## Setup (once)
 
@@ -78,9 +81,9 @@ questions (seed 42) as Project 1. Costs use the example prices in `.env`.
 0 tokens. Paraphrases ("How do refunds work?") still miss.
 
 **A mini stampede:** stats showed 34 misses but only 32 entries. Twice, the same new question
-arrived while its first copy was still waiting for the LLM, so it was paid for twice. Under heavy
-traffic this gets worse. The usual fix is a lock per key, so one request computes the answer and
-the others wait for it (a good next step).
+arrived while its first copy was still waiting for the LLM, so it was paid for twice. Experiment 7
+shows this at scale and the fix. (Experiments 2–4 were measured *before* stampede protection was
+added; it is now on by default.)
 
 ### Experiments 3 and 4 — Semantic cache and threshold sweep
 
@@ -156,6 +159,35 @@ only `returns`, a refunds change won't delete it, and the TTL is the backstop.
 
 **Observe:** the TTL is a safety net. Even with no invalidation, nothing stays stale longer than the TTL.
 The trade-off: a shorter TTL is fresher but has fewer hits.
+
+### Experiment 7 — Cache stampede (`stampede_demo.py`)
+
+20 users ask the same **new** question ("Do you ship to Mexico?") at the same moment. Run it twice,
+restarting the API with `$env:STAMPEDE_PROTECTION="false"`, then `"true"`.
+
+| | protection **off** | protection **on** |
+|---|---|---|
+| LLM calls | **20** | **1** |
+| LLM prompt tokens | 10,660 | **533** |
+| slowest user waited | 6.74 s | **3.34 s** |
+| different answers given | 6 | **1** |
+
+**How it works:** on a miss, a request tries `SET cache:lock:<id> <token> NX PX 35000`. Only one
+request can create the key (`NX`), so that one calls the LLM. The others see the lock and poll the
+exact cache until its answer appears, then return it ("coalesced"; counted in `/cache/stats`).
+- **Lock expiry (`PX`)** means a crashed holder can't block anyone for more than 35 s.
+- **If the holder's LLM call fails**, it releases the lock and the waiters stop waiting at once and
+  call the LLM themselves (fail-open).
+- A holder only deletes its *own* lock (token check), never one that expired and was taken by
+  another request.
+
+**Observe:** besides 20× fewer tokens, everyone got the answer *faster*: 20 simultaneous calls
+slowed the LLM proxy down, while one call was quick. And users got one consistent answer instead of
+six different wordings.
+
+**Limits:** it coalesces *identical* questions (same normalized text). Twenty different paraphrases
+of a new question would still cause up to 20 calls. A popular entry expiring (TTL) can also cause
+a burst, which stale-while-revalidate or early random refresh would smooth out.
 
 ### Fail-open (seen live)
 Before the OpenAI key was set, every embedding call failed. All 12 questions were still answered by

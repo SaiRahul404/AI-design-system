@@ -14,7 +14,7 @@ The two projects are fully independent (each has its own venv, `.env`, tests, an
 
 ## Do them in this order
 1. **Project 1:** run the load test and the stale demo. This is the baseline.
-2. **Project 2:** Experiments 2–6 (exact only, + semantic, threshold sweep, stale vs invalidation, TTL).
+2. **Project 2:** Experiments 2–7 (exact only, + semantic, threshold sweep, stale vs invalidation, TTL, stampede).
 3. Compare with the table below.
 
 ## Side-by-side results (measured 2026-10-18, 60 questions, `gpt-5.6-terra`)
@@ -29,6 +29,9 @@ The two projects are fully independent (each has its own venv, `.env`, tests, an
 | wrong answers | 0 | **0** | **2** ❌ |
 | after a policy change | FRESH | STALE without invalidation, FRESH with it | same |
 
+**Stampede (Experiment 7):** 20 users asking the same new question at once → **20 LLM calls** without
+protection, **1** with it (10,660 → 533 prompt tokens, and faster for everyone).
+
 \* At the example prices in `.env`. Set your own.
 
 ## What this teaches
@@ -42,6 +45,8 @@ The two projects are fully independent (each has its own venv, `.env`, tests, an
 - **Every cache needs a freshness story.** A TTL limits how stale an answer can get; tag-based
   invalidation fixes it right away when the source fact changes.
 - **A cache must never break the app.** If Redis or the embedding API is down, answer from the LLM anyway.
+- **A cold cache under load needs single-flight.** Without a lock, a burst of identical new questions
+  all miss at once and all pay the LLM.
 
 > **One sentence:** cache the answers you're sure about, measure the ones you're guessing about,
 > and always know how a cached answer gets refreshed.
@@ -50,7 +55,7 @@ The two projects are fully independent (each has its own venv, `.env`, tests, an
 Project 1 API `8301`, Project 2 API `8302`, Project 2 Redis `6381`.
 
 ## Where to go next
-- **Stampede protection:** a lock per key, so 50 users asking a new question cause 1 LLM call, not 50.
+- **Expiry stampedes:** stale-while-revalidate or early random refresh for popular entries.
 - **Vector index** (Redis vector search, pgvector) instead of brute-force similarity.
 - **A safer semantic hit:** a cheap second check, such as an entity or keyword match or a small LLM
   "are these the same question?" call, before serving a semantic hit.
