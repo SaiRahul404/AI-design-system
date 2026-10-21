@@ -139,8 +139,9 @@ def wait_for_entry(r: redis.Redis, question: str, timeout_s: float, poll_s: floa
     Stops early if the lock disappears without an answer (the holder's LLM call failed).
     """
     lock_key = f"cache:lock:{entry_id(question)}"
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
+    # perf_counter, not monotonic: on Windows monotonic ticks every ~16 ms, so deadlines ended early.
+    deadline = time.perf_counter() + timeout_s
+    while time.perf_counter() < deadline:
         entry = exact_get(r, question)
         if entry:
             return entry
