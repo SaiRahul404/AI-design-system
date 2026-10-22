@@ -1,0 +1,7 @@
+services:
+  redis:
+    image: redis:7
+    # Host port 6382 (not 6379) so it never collides with a locally installed Redis
+    # or with the other learning projects (6380, 6381).
+    ports:
+      - "6382:6379"
