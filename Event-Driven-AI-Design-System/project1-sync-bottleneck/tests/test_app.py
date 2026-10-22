@@ -31,3 +31,18 @@ def test_empty_text_422():
     response = client.post("/summarize", json={"text": ""})
 
     assert response.status_code == 422
+
+
+def test_index_serves_page():
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "AI Summarizer" in response.text
+
+
+def test_index_does_not_need_a_worker_thread():
+    # sync endpoints share the 4-thread pool; the page must load during a burst
+    import asyncio
+
+    assert asyncio.iscoroutinefunction(app_module.index)

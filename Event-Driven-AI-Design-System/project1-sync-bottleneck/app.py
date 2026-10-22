@@ -16,12 +16,14 @@ from pathlib import Path
 import anyio.to_thread
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from llm import summarize
 
 load_dotenv(Path(__file__).parent / ".env")
 SYNC_MAX_CONCURRENCY = int(os.getenv("SYNC_MAX_CONCURRENCY", "4"))
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 @asynccontextmanager
@@ -34,6 +36,12 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Project 1 - Synchronous Summarizer", lifespan=lifespan)
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    # async on purpose: sync endpoints wait for one of the few threads, so the page would hang under load
+    return FileResponse(STATIC_DIR / "index.html")
 
 
 class SummarizeRequest(BaseModel):

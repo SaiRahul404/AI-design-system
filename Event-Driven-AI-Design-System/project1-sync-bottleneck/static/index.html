@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Summarizer</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --accent: #3b5bdb;
+          --ok: #2b8a3e; --bad: #c92a2a; --line: #dfe3ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 96px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; }
+  .tagline { color: var(--muted); margin: 0 0 24px; }
+  textarea { width: 100%; min-height: 160px; padding: 14px; font: inherit; border: 1px solid var(--line);
+             border-radius: 10px; background: var(--card); color: var(--text); resize: vertical; }
+  button.primary { margin-top: 12px; padding: 12px 28px; font: inherit; font-weight: 600; color: #fff;
+                   background: var(--accent); border: 0; border-radius: 10px; cursor: pointer; }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  .card { margin-top: 20px; padding: 16px 18px; border-radius: 10px; background: var(--card);
+          border: 1px solid var(--line); }
+  .card.bad { border-color: var(--bad); color: var(--bad); }
+  .card.ok { border-color: var(--ok); }
+  .small { font-size: .9rem; color: var(--muted); }
+  .card.bad .small { color: var(--bad); }
+  .note { margin-left: 12px; color: var(--ok); font-weight: 600; }
+  .spinner { display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -2px;
+             border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+             animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #busy { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: .8rem;
+          color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 8px;
+          cursor: pointer; }
+  #busy:disabled { cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Summarizer</h1>
+  <p class="tagline">Paste any text and get a short summary.</p>
+
+  <textarea id="text" placeholder="Paste your article, report or notes here…"></textarea>
+  <button id="go" class="primary" disabled>Summarize</button>
+
+  <div id="result"></div>
+</main>
+<button id="busy" hidden>Simulate 100 other users</button>
+
+<script>
+  const text = document.getElementById("text");
+  const go = document.getElementById("go");
+  const result = document.getElementById("result");
+  let inFlight = false;
+
+  function refreshButton() { go.disabled = inFlight || !text.value.trim(); }
+  text.addEventListener("input", refreshButton);
+
+  function card(cls, title, detail) {
+    result.replaceChildren();
+    const div = document.createElement("div");
+    div.className = "card " + cls;
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    div.append(strong);
+    if (detail !== undefined) {
+      const p = document.createElement("div");
+      p.className = cls === "ok" ? "" : "small";
+      p.textContent = detail;
+      div.append(p);
+    }
+    result.append(div);
+    return div;
+  }
+
+  go.addEventListener("click", async () => {
+    inFlight = true;
+    refreshButton();
+    const started = Date.now();
+    const waiting = card("", "Summarizing… please don't close this page", "You've been waiting 0 s.");
+    waiting.querySelector("strong").prepend(Object.assign(document.createElement("span"), { className: "spinner" }));
+    const counter = waiting.querySelector(".small");
+    const timer = setInterval(() => {
+      counter.textContent = `You've been waiting ${Math.round((Date.now() - started) / 1000)} s.`;
+    }, 1000);
+
+    try {
+      const response = await fetch("/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text.value }),
+      });
+      if (!response.ok) throw new Error(response.status);
+      const data = await response.json();
+      card("ok", "Summary", data.summary);
+    } catch {
+      card("bad", "Something went wrong. Please try again.",
+           "Your text was not saved — you'll have to paste it again.");
+      text.value = "";
+    } finally {
+      clearInterval(timer);
+      inFlight = false;
+      refreshButton();
+    }
+  });
+</script>
+</body>
+</html>
