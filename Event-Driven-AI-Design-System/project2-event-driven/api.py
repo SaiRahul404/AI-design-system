@@ -14,10 +14,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-from jobs import enqueue_job, ensure_group, get_job, get_redis
+from jobs import enqueue_job, ensure_group, get_job, get_redis, job_key
+from samples import SAMPLE_TEXTS
 
 REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
 STATIC_DIR = Path(__file__).parent / "static"
+BURST_SIZE = 100  # "Simulate 100 other users" on the demo page
+BURST_KEY = "demo:busy-jobs"  # Redis list: job ids of the current simulated burst
 
 app = FastAPI(title="Project 2 - Event-Driven Summarizer")
 _redis = None
@@ -62,3 +65,27 @@ def read_job(job_id: str, r: redis.Redis = Depends(get_r)):
         raise HTTPException(status_code=404, detail="job not found")
     job.pop("text", None)
     return {"job_id": job_id, **job}
+
+
+def burst_running(r: redis.Redis) -> bool:
+    """True while any job of the last simulated burst is unfinished (a flushed/missing job counts as finished)."""
+    ids = r.lrange(BURST_KEY, 0, -1)
+    pipe = r.pipeline()
+    for job_id in ids:
+        pipe.hget(job_key(job_id), "status")
+    return any(status not in (None, "done", "failed") for status in pipe.execute())
+
+
+@app.post("/demo/busy", status_code=202, include_in_schema=False)
+def start_busy(r: redis.Redis = Depends(get_r)):
+    if burst_running(r):
+        raise HTTPException(status_code=409, detail="busy day already running")
+    r.delete(BURST_KEY)
+    ids = [enqueue_job(r, SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]) for i in range(BURST_SIZE)]
+    r.rpush(BURST_KEY, *ids)
+    return {"started": BURST_SIZE}
+
+
+@app.get("/demo/busy", include_in_schema=False)
+def busy_status(r: redis.Redis = Depends(get_r)):
+    return {"running": burst_running(r)}

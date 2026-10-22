@@ -57,6 +57,28 @@ Restart workers after you change `.env` or environment variables.
 > applies to processes started from that window. After an experiment, undo it with
 > `Remove-Item Env:NAME`. A new terminal doesn't have it, so set it again there if needed.
 
+## Demo UI (for presenting)
+
+Start Redis, the API and at least one worker as above, then open **http://localhost:8202/**.
+It looks exactly like Project 1's page (http://localhost:8201/), on purpose: only the architecture
+differs. Presenter script (show Project 1 first):
+
+1. Paste a text and click **Summarize**. "Got it! You can keep going." appears at once, and the
+   item moves through *In line* → *Working on it* → *Done* in **My summaries**.
+2. Click **Simulate 100 other users** (bottom-right), then summarize your own text. You still get
+   "Got it!" instantly, and you can keep submitting more, or close the tab and reopen it. Your item
+   waits *In line* and reaches *Done*. Nothing is lost; nobody is stuck on a spinner.
+3. Start more workers (`worker.py --name w2`, `w3`, …): the line clears faster, and the API and
+   page didn't change.
+4. Optional, failures: restart the worker with `$env:CHAOS_FAILURE_RATE="0.2"` set in its terminal.
+   Some items show *Took a second try…* and still finish. Afterwards
+   `Remove-Item Env:CHAOS_FAILURE_RATE` and restart the worker.
+
+Between demos, `docker compose exec redis redis-cli FLUSHDB` clears everything (old items disappear
+from the page). The page lists only what *this browser* submitted, not the 100 simulated users.
+If Redis stops, restart the workers too (they exit when Redis goes away).
+To let the audience use their own devices, add `--host 0.0.0.0` to the uvicorn command.
+
 ## Experiments
 
 Measured on 2026-10-16 with model `gpt-5.6-terra` (about 1.5 s per call), the same as Project 1.
