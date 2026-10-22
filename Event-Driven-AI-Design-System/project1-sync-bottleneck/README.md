@@ -45,6 +45,22 @@ Terminal 2, the load test:
 
 (Port 8201 because 8001/8002 are used by other Docker containers on this machine.)
 
+## Demo UI (for presenting)
+
+Start the server as above and open **http://localhost:8201/**. It is a plain summarizer page, the
+way a user sees the product. Presenter script:
+
+1. Paste a text and click **Summarize**. It answers in about 2 s. At low load, synchronous is fine.
+2. Click **Simulate 100 other users** (bottom-right). Now summarize your own text and let the room
+   watch the "You've been waiting N s" counter climb (about 35–40 s), with the button locked and a
+   "please don't close this page" warning. Your request is standing in line for one of 4 threads.
+3. Optional, failures: stop the server, start it again with `$env:CHAOS_FAILURE_RATE="0.2"` set in
+   that terminal, and summarize a few texts. Some come back as "Something went wrong" and the text
+   is gone. Afterwards: `Remove-Item Env:CHAOS_FAILURE_RATE` and restart the server.
+
+To let the audience open it on their own devices, add `--host 0.0.0.0` to the uvicorn command and
+share `http://<your-ip>:8201/`. Then show the same steps on Project 2 (port 8202).
+
 ## Experiments
 
 Measured on 2026-10-16 with model `gpt-5.6-terra`. One LLM call takes about **1.5 s**.

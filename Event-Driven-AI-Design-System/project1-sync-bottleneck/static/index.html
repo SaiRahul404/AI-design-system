@@ -45,7 +45,7 @@
 
   <div id="result"></div>
 </main>
-<button id="busy" hidden>Simulate 100 other users</button>
+<button id="busy">Simulate 100 other users</button>
 
 <script>
   const text = document.getElementById("text");
@@ -103,6 +103,25 @@
       refreshButton();
     }
   });
+
+  // Presenter control: 100 other people start using the summarizer at the same moment.
+  const busy = document.getElementById("busy");
+  let busyPoll = null;
+  function showBusy(running) {
+    busy.disabled = running;
+    busy.textContent = running ? "100 other users are using it…" : "Simulate 100 other users";
+    if (running && !busyPoll) busyPoll = setInterval(checkBusy, 2000);
+    if (!running && busyPoll) { clearInterval(busyPoll); busyPoll = null; }
+  }
+  async function checkBusy() {
+    try { showBusy((await (await fetch("/demo/busy")).json()).running); } catch { /* try again next tick */ }
+  }
+  busy.addEventListener("click", async () => {
+    showBusy(true);
+    try { await fetch("/demo/busy", { method: "POST" }); } catch { /* status poll decides */ }
+    checkBusy();
+  });
+  checkBusy();
 </script>
 </body>
 </html>
