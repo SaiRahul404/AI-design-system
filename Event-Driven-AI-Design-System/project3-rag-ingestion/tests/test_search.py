@@ -58,20 +58,37 @@ def test_ask_with_empty_index_says_not_yet(r):
 
 def test_ask_hides_sources_when_model_says_not_yet(r, tmp_path):
     add_doc(r, tmp_path, "refund-policy.md", "refund text", [1.0, 0.0])
-    result = ask(r, "q", embed_fn=lambda q: [1.0, 0.0], answer_fn=lambda *a: NOT_YET, min_similarity=0.3)
+    result = ask(r, "q", embed_fn=lambda q: [1.0, 0.0], answer_fn=lambda *a: (NOT_YET, [1]), min_similarity=0.3)
     assert result == {"answer": NOT_YET, "sources": []}
 
 
-def test_ask_answers_with_sources(r, tmp_path):
+def two_docs(r, tmp_path):
     add_doc(r, tmp_path, "travel-policy.md", "travel text", [0.9, 0.3])
     add_doc(r, tmp_path, "refund-policy.md", "refund text", [1.0, 0.0])
     add_doc(r, tmp_path, "far-away.md", "far text", [0.0, 1.0])
+
+
+def test_ask_cites_only_the_passages_the_model_used(r, tmp_path):
+    two_docs(r, tmp_path)
     seen = {}
 
     def answer_fn(question, chunks):
         seen["args"] = (question, chunks)
-        return "Refunds within 30 days."
+        return "Travel is booked in the portal.", [2]
 
-    result = ask(r, "refunds?", embed_fn=lambda q: [1.0, 0.0], answer_fn=answer_fn, min_similarity=0.3)
-    assert seen["args"] == ("refunds?", ["refund text", "travel text"])
-    assert result == {"answer": "Refunds within 30 days.", "sources": ["Refund policy", "Travel policy"]}
+    result = ask(r, "travel?", embed_fn=lambda q: [1.0, 0.0], answer_fn=answer_fn, min_similarity=0.3)
+    assert seen["args"] == ("travel?", ["refund text", "travel text"])
+    assert result == {"answer": "Travel is booked in the portal.", "sources": ["Travel policy"]}
+
+
+def test_ask_cites_several_used_passages_best_first(r, tmp_path):
+    two_docs(r, tmp_path)
+    result = ask(r, "q", embed_fn=lambda q: [1.0, 0.0], answer_fn=lambda *a: ("Both.", [2, 1]), min_similarity=0.3)
+    assert result["sources"] == ["Refund policy", "Travel policy"]
+
+
+def test_ask_falls_back_to_best_match_when_model_names_no_passage(r, tmp_path):
+    two_docs(r, tmp_path)
+    result = ask(r, "q", embed_fn=lambda q: [1.0, 0.0], answer_fn=lambda *a: ("Refunds in 30 days.", []),
+                 min_similarity=0.3)
+    assert result == {"answer": "Refunds in 30 days.", "sources": ["Refund policy"]}

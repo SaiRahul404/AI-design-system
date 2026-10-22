@@ -16,7 +16,9 @@ import httpx
 
 from scoreboard import format_scoreboard, summarize
 
-SAMPLES = sorted(p for p in (Path(__file__).parent / "samples").iterdir() if p.suffix.lower() in (".md", ".txt"))
+# Readable .md samples first, the deliberately broken .txt last: --docs 20 is the clean set, the default adds it.
+SAMPLES = sorted((p for p in (Path(__file__).parent / "samples").iterdir() if p.suffix.lower() in (".md", ".txt")),
+                 key=lambda p: (p.suffix.lower() == ".txt", p.name))
 
 
 async def upload_all(url: str, files: list[Path]) -> list[str]:

@@ -21,12 +21,26 @@ class FakeChat:
 
 def test_answer_sends_question_and_numbered_context():
     fake = FakeChat()
-    answer = answer_from_context("What is it?", ["alpha", "beta"], settings=SETTINGS, client=fake)
+    answer, used = answer_from_context("What is it?", ["alpha", "beta"], settings=SETTINGS, client=fake)
     user = fake.kwargs["messages"][-1]["content"]
     assert "[1] alpha" in user and "[2] beta" in user and "What is it?" in user
     assert "temperature" not in fake.kwargs
     assert fake.kwargs["model"] == "terra"
     assert answer == "an answer"
+    assert used == []
+
+
+def test_answer_reports_which_passages_were_used():
+    fake = FakeChat(reply="Refunds within 45 days.\nUsed: 2, 3")
+    answer, used = answer_from_context("q", ["a", "b", "c"], settings=SETTINGS, client=fake)
+    assert answer == "Refunds within 45 days."
+    assert used == [2, 3]
+    assert "Used:" in fake.kwargs["messages"][0]["content"]
+
+
+def test_answer_ignores_used_numbers_outside_the_context():
+    fake = FakeChat(reply="Answer.\nUsed: 1, 9")
+    assert answer_from_context("q", ["a", "b"], settings=SETTINGS, client=fake) == ("Answer.", [1])
 
 
 def test_answer_prompt_has_exact_not_yet_sentence():

@@ -33,8 +33,10 @@ def ask(r, question: str, embed_fn, answer_fn, min_similarity: float) -> dict:
     hits = [h for h in search(r, embed_fn(question)) if h["score"] >= min_similarity]
     if not hits:
         return {"answer": NOT_YET, "sources": []}  # nothing relevant is searchable (yet): don't ask the LLM
-    answer = answer_fn(question, [h["text"] for h in hits])
+    answer, used = answer_fn(question, [h["text"] for h in hits])
     if answer.strip() == NOT_YET:
         return {"answer": NOT_YET, "sources": []}  # the chunks looked close but didn't hold the answer
-    sources = list(dict.fromkeys(h["title"] for h in hits))
+    # Cite only the passages the model says it used (best match first); if it named none, the best match.
+    cited = [hits[n - 1] for n in sorted(used)] or hits[:1]
+    sources = list(dict.fromkeys(h["title"] for h in cited))
     return {"answer": answer, "sources": sources}

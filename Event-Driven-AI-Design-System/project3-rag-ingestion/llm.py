@@ -6,6 +6,7 @@ Used for two things:
 """
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,8 +17,11 @@ NOT_YET = "I don't have that in the documents yet."
 
 ANSWER_PROMPT = (
     "You answer questions about a company's internal documents. Use ONLY the numbered context passages. "
-    "Answer in one to three sentences. If the answer is not in the context, reply exactly: " + NOT_YET
+    "Answer in one to three sentences. Then, on a last line of its own, write 'Used: ' followed by the numbers "
+    "of the passages that contain the answer, for example 'Used: 2' or 'Used: 1, 3'. "
+    "If the answer is not in the context, reply exactly: " + NOT_YET
 )
+USED_LINE = re.compile(r"^\s*used:\s*(.*)$", re.IGNORECASE | re.MULTILINE)
 SUMMARY_PROMPT = "Summarize this document in one short sentence (at most 20 words)."
 
 
@@ -59,9 +63,17 @@ def _chat(system: str, user: str, max_tokens: int, settings: Settings | None, cl
     return response.choices[0].message.content.strip()
 
 
-def answer_from_context(question: str, chunks: list[str], settings: Settings | None = None, client=None) -> str:
+def answer_from_context(question: str, chunks: list[str], settings: Settings | None = None,
+                        client=None) -> tuple[str, list[int]]:
+    """The answer, plus the (1-based) numbers of the passages the model says it used."""
     context = "\n\n".join(f"[{i}] {chunk}" for i, chunk in enumerate(chunks, start=1))
-    return _chat(ANSWER_PROMPT, f"Context:\n{context}\n\nQuestion: {question}", 300, settings, client)
+    reply = _chat(ANSWER_PROMPT, f"Context:\n{context}\n\nQuestion: {question}", 300, settings, client)
+    used = []
+    for match in USED_LINE.finditer(reply):
+        for number in map(int, re.findall(r"\d+", match.group(1))):
+            if 1 <= number <= len(chunks) and number not in used:
+                used.append(number)
+    return USED_LINE.sub("", reply).strip(), used
 
 
 def one_line_summary(text: str, settings: Settings | None = None, client=None) -> str:
