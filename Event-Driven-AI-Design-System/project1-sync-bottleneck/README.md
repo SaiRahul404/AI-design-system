@@ -51,7 +51,9 @@ Start the server as above and open **http://localhost:8201/**. It is a plain sum
 way a user sees the product. Presenter script:
 
 1. Paste a text and click **Summarize**. It answers in about 2 s. At low load, synchronous is fine.
-2. Click **Simulate 100 other users** (bottom-right). Now summarize your own text and let the room
+2. Click **Simulate 100 other users** (bottom-right). A grid of 100 dots appears, one per other
+   user: grey = still waiting, green = got a summary, red = error (request lost), with a live tally.
+   Now summarize your own text and let the room
    watch the "You've been waiting N s" counter climb (20–40 s, depending on the LLM's speed that
    day), with the button locked and a "please don't close this page" warning. Your request is
    standing in line for one of 4 threads. One click is 100 real LLM calls, and this machine's

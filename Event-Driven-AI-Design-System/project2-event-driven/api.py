@@ -7,6 +7,7 @@ Run: .venv\\Scripts\\uvicorn api:app --port 8202
 """
 
 import threading
+import time
 from pathlib import Path
 
 import redis
@@ -21,6 +22,7 @@ REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
 STATIC_DIR = Path(__file__).parent / "static"
 BURST_SIZE = 100  # "Simulate 100 other users" on the demo page
 BURST_KEY = "demo:busy-jobs"  # Redis list: job ids of the current simulated burst
+BURST_ACCEPTED_KEY = "demo:busy-accepted-s"  # how long accepting all of them took
 _burst_lock = threading.Lock()  # two clicks at once (e.g. audience devices) must not start two bursts
 
 app = FastAPI(title="Project 2 - Event-Driven Summarizer")
@@ -68,13 +70,17 @@ def read_job(job_id: str, r: redis.Redis = Depends(get_r)):
     return {"job_id": job_id, **job}
 
 
+def burst_statuses(r: redis.Redis) -> list[str | None]:
+    """Status of each job in the last simulated burst (None if the job is gone, e.g. flushed)."""
+    pipe = r.pipeline()
+    for job_id in r.lrange(BURST_KEY, 0, -1):
+        pipe.hget(job_key(job_id), "status")
+    return pipe.execute()
+
+
 def burst_running(r: redis.Redis) -> bool:
     """True while any job of the last simulated burst is unfinished (a flushed/missing job counts as finished)."""
-    ids = r.lrange(BURST_KEY, 0, -1)
-    pipe = r.pipeline()
-    for job_id in ids:
-        pipe.hget(job_key(job_id), "status")
-    return any(status not in (None, "done", "failed") for status in pipe.execute())
+    return any(status not in (None, "done", "failed") for status in burst_statuses(r))
 
 
 @app.post("/demo/busy", status_code=202, include_in_schema=False)
@@ -83,11 +89,16 @@ def start_busy(r: redis.Redis = Depends(get_r)):
         if burst_running(r):
             raise HTTPException(status_code=409, detail="busy day already running")
         r.delete(BURST_KEY)
+        start = time.perf_counter()
         ids = [enqueue_job(r, SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]) for i in range(BURST_SIZE)]
+        r.set(BURST_ACCEPTED_KEY, round(time.perf_counter() - start, 2))
         r.rpush(BURST_KEY, *ids)
     return {"started": BURST_SIZE}
 
 
 @app.get("/demo/busy", include_in_schema=False)
 def busy_status(r: redis.Redis = Depends(get_r)):
-    return {"running": burst_running(r)}
+    users = [status or "gone" for status in burst_statuses(r)]
+    accepted_s = r.get(BURST_ACCEPTED_KEY) if users else None
+    return {"running": any(u not in ("gone", "done", "failed") for u in users), "users": users,
+            "accepted_s": float(accepted_s) if accepted_s is not None else None}

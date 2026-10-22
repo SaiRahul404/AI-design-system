@@ -30,6 +30,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 INDEX_HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 BURST_SIZE = 100  # "Simulate 100 other users" on the demo page
 _burst_task: asyncio.Task | None = None  # strong reference, or the task can be garbage-collected
+_burst_users: list[str] = []  # one entry per simulated user: "waiting" -> "ok" | "error"
 
 
 @asynccontextmanager
@@ -68,9 +69,19 @@ def summarize_endpoint(body: SummarizeRequest):
 
 async def run_burst(base_url: str, n: int, transport: httpx.AsyncBaseTransport | None = None) -> None:
     """Play n other users: they hit the real /summarize over HTTP, so they compete for the same threads."""
+    global _burst_users
+    _burst_users = ["waiting"] * n
+    users = _burst_users
+
+    async def one_user(client: httpx.AsyncClient, i: int) -> None:
+        try:
+            response = await client.post("/summarize", json={"text": SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]})
+            users[i] = "ok" if response.status_code == 200 else "error"
+        except httpx.HTTPError:
+            users[i] = "error"
+
     async with httpx.AsyncClient(base_url=base_url, timeout=None, transport=transport) as client:
-        await asyncio.gather(*(client.post("/summarize", json={"text": SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]})
-                               for i in range(n)), return_exceptions=True)
+        await asyncio.gather(*(one_user(client, i) for i in range(n)))
 
 
 def _burst_running() -> bool:
@@ -79,13 +90,14 @@ def _burst_running() -> bool:
 
 @app.post("/demo/busy", status_code=202, include_in_schema=False)
 async def start_busy(request: Request):
-    global _burst_task
+    global _burst_task, _burst_users
     if _burst_running():
         raise HTTPException(status_code=409, detail="busy day already running")
+    _burst_users = ["waiting"] * BURST_SIZE  # visible at once, before the task gets to run
     _burst_task = asyncio.create_task(run_burst(str(request.base_url).rstrip("/"), BURST_SIZE))
     return {"started": BURST_SIZE}
 
 
 @app.get("/demo/busy", include_in_schema=False)
 async def busy_status():
-    return {"running": _burst_running()}
+    return {"running": _burst_running(), "users": _burst_users}

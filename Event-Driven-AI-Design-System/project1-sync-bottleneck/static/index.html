@@ -33,6 +33,17 @@
           color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 8px;
           cursor: pointer; }
   #busy:disabled { cursor: default; }
+  h2 { font-size: 1.3rem; margin: 36px 0 8px; }
+  .dots { display: grid; grid-template-columns: repeat(20, 1fr); gap: 6px; max-width: 560px; }
+  .dot { aspect-ratio: 1; border-radius: 50%; background: var(--line); transition: background .3s; }
+  .dot.ok, .dot.done { background: var(--ok); }
+  .dot.error { background: var(--bad); }
+  .dot.queued { background: #74c0fc; }
+  .dot.processing { background: #fab005; }
+  .dot.failed { background: #495057; }
+  .tally { font-weight: 600; margin: 12px 0 4px; }
+  .legend span { margin-right: 14px; white-space: nowrap; }
+  .legend .dot { display: inline-block; width: .8em; margin-right: 4px; vertical-align: -1px; }
 </style>
 </head>
 <body>
@@ -44,6 +55,12 @@
   <button id="go" class="primary" disabled>Summarize</button>
 
   <div id="result"></div>
+  <section id="crowd" hidden>
+    <h2>100 other users</h2>
+    <div id="dots" class="dots"></div>
+    <p id="tally" class="tally"></p>
+    <p class="legend small"><span><i class="dot waiting"></i>still waiting</span><span><i class="dot ok"></i>got a summary</span><span><i class="dot error"></i>error — request lost</span></p>
+  </section>
 </main>
 <button id="busy">Simulate 100 other users</button>
 
@@ -107,14 +124,30 @@
   // Presenter control: 100 other people start using the summarizer at the same moment.
   const busy = document.getElementById("busy");
   let busyPoll = null;
+  const crowd = document.getElementById("crowd");
+  const dots = document.getElementById("dots");
+  const tally = document.getElementById("tally");
+  function showCrowd(state) {
+    const users = state.users || [];
+    crowd.hidden = users.length === 0;
+    if (dots.children.length !== users.length)
+      dots.replaceChildren(...users.map(() => document.createElement("i")));
+    users.forEach((u, i) => { dots.children[i].className = "dot " + u; });
+    const count = (s) => users.filter((u) => u === s).length;
+    tally.textContent = describeCrowd(state, count);
+  }
   function showBusy(running) {
     busy.disabled = running;
     busy.textContent = running ? "100 other users are using it…" : "Simulate 100 other users";
-    if (running && !busyPoll) busyPoll = setInterval(checkBusy, 2000);
+    if (running && !busyPoll) busyPoll = setInterval(checkBusy, 1000);
     if (!running && busyPoll) { clearInterval(busyPoll); busyPoll = null; }
   }
+  function describeCrowd(state, count) {
+    return `${count("ok")} got a summary · ${count("error")} got an error (request lost) · ` +
+           `${count("waiting")} still stuck waiting`;
+  }
   async function checkBusy() {
-    try { showBusy((await (await fetch("/demo/busy")).json()).running); } catch { /* try again next tick */ }
+    try { const state = await (await fetch("/demo/busy")).json(); showCrowd(state); showBusy(state.running === true); } catch { /* try again next tick */ }
   }
   busy.addEventListener("click", async () => {
     showBusy(true);

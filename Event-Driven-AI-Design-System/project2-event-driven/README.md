@@ -65,7 +65,9 @@ differs. Presenter script (show Project 1 first):
 
 1. Paste a text and click **Summarize**. "Got it! You can keep going." appears at once, and the
    item moves through *In line* → *Working on it* → *Done* in **My summaries**.
-2. Click **Simulate 100 other users** (bottom-right), then summarize your own text. You still get
+2. Click **Simulate 100 other users** (bottom-right). A grid of 100 dots appears and turns blue at
+   once ("All 100 accepted in 0.4 s"); dots go yellow while being worked on and green when done
+   (dark grey = couldn't summarize, but kept). Then summarize your own text. You still get
    "Got it!" instantly, and you can keep submitting more, or close the tab and reopen it. Your item
    waits *In line* and reaches *Done*. Nothing is lost; nobody is stuck on a spinner.
 3. Start more workers (`worker.py --name w3`, …): the line clears faster, and the API and page
