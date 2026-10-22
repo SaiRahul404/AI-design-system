@@ -31,6 +31,21 @@ The two projects are fully independent (each has its own venv, `.env`, tests, an
 > separates them with a durable queue, so overload becomes a visible backlog instead of errors,
 > failures become retries instead of lost work, and capacity becomes "add a worker".**
 
+## Demo UI (for teaching a group)
+
+Each project has its own summarizer page. Both look identical, so the audience sees that the
+architecture is the only difference.
+
+| | Page | Presenter script |
+|---|---|---|
+| 1 | http://localhost:8201/ | [Project 1 → Demo UI](project1-sync-bottleneck/README.md#demo-ui-for-presenting) |
+| 2 | http://localhost:8202/ | [Project 2 → Demo UI](project2-event-driven/README.md#demo-ui-for-presenting) |
+
+Show Project 1 first, then Project 2, with the same steps: summarize one text, click
+**Simulate 100 other users**, summarize your own. On Project 1 you sit on a locked spinner; on
+Project 2 you get "Got it!" instantly and your summary arrives later. Wait a minute between the two
+bursts (the LLM proxy allows 100 requests per minute) and run Project 2 with 2 workers.
+
 ## Ports used on this machine
 Project 1 API `8201`, Project 2 API `8202`, Project 2 Redis `6380`
 (8001/8002/6379 are already used by other containers/services here).

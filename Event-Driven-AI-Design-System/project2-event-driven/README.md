@@ -68,11 +68,17 @@ differs. Presenter script (show Project 1 first):
 2. Click **Simulate 100 other users** (bottom-right), then summarize your own text. You still get
    "Got it!" instantly, and you can keep submitting more, or close the tab and reopen it. Your item
    waits *In line* and reaches *Done*. Nothing is lost; nobody is stuck on a spinner.
-3. Start more workers (`worker.py --name w2`, `w3`, …): the line clears faster, and the API and
-   page didn't change.
+3. Start more workers (`worker.py --name w3`, …): the line clears faster, and the API and page
+   didn't change. (Mind the rate limit below.)
 4. Optional, failures: restart the worker with `$env:CHAOS_FAILURE_RATE="0.2"` set in its terminal.
    Some items show *Took a second try…* and still finish. Afterwards
    `Remove-Item Env:CHAOS_FAILURE_RATE` and restart the worker.
+
+> **Rate limit (this machine's LiteLLM proxy allows 100 requests per minute).** One click is 100
+> real LLM calls. Wait at least a minute after the Project 1 demo before clicking here, and run
+> this demo with **2 workers** (rehearsed 2026-10-22: 101/101 done, your item done after ~85 s).
+> With 4 workers the burst goes faster than 100/min; your own item, last in line, then hits the
+> limit, uses up its 3 quick retries and shows "Couldn't summarize this one".
 
 Between demos, `docker compose exec redis redis-cli FLUSHDB` clears everything (old items disappear
 from the page). The page lists only what *this browser* submitted, not the 100 simulated users.

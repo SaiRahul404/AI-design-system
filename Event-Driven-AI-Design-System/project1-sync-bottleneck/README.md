@@ -52,8 +52,12 @@ way a user sees the product. Presenter script:
 
 1. Paste a text and click **Summarize**. It answers in about 2 s. At low load, synchronous is fine.
 2. Click **Simulate 100 other users** (bottom-right). Now summarize your own text and let the room
-   watch the "You've been waiting N s" counter climb (about 35–40 s), with the button locked and a
-   "please don't close this page" warning. Your request is standing in line for one of 4 threads.
+   watch the "You've been waiting N s" counter climb (20–40 s, depending on the LLM's speed that
+   day), with the button locked and a "please don't close this page" warning. Your request is
+   standing in line for one of 4 threads. One click is 100 real LLM calls, and this machine's
+   LiteLLM proxy allows 100 per minute, so wait a minute before the next burst (here or in
+   Project 2). A few of the 100 may come back as errors because of that limit: that's the
+   "lost work" problem, happening for real.
 3. Optional, failures: stop the server, start it again with `$env:CHAOS_FAILURE_RATE="0.2"` set in
    that terminal, and summarize a few texts. Some come back as "Something went wrong" and the text
    is gone. Afterwards: `Remove-Item Env:CHAOS_FAILURE_RATE` and restart the server.
