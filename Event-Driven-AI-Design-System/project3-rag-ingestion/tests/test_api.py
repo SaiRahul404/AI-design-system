@@ -110,3 +110,11 @@ def test_ask_returns_502_when_embedding_fails(client, monkeypatch):
 
 def test_ask_rejects_empty_question(client):
     assert client.post("/ask", json={"question": ""}).status_code == 422
+
+
+def test_root_serves_page(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Ask a question" in response.text
+    assert "Upload sample documents" in response.text

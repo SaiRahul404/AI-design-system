@@ -17,7 +17,7 @@ from pathlib import Path
 import redis
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from embeddings import embed
@@ -62,6 +62,11 @@ class UploadRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1)
+
+
+@app.get("/", include_in_schema=False)
+def page():
+    return FileResponse(HERE / "static" / "index.html")
 
 
 @app.post("/documents", status_code=202)

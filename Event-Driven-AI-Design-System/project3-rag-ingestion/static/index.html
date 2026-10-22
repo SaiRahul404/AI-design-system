@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brightleaf Knowledge Base</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --accent: #3b5bdb;
+          --ok: #2b8a3e; --bad: #c92a2a; --line: #dfe3ea; --wait: #1971c2; --work: #a15c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 16px 96px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; }
+  h2 { font-size: 1.3rem; margin: 36px 0 8px; }
+  .tagline { color: var(--muted); margin: 0 0 24px; }
+  .small { font-size: .9rem; color: var(--muted); }
+  .note { margin-left: 12px; color: var(--ok); font-weight: 600; }
+  .note.bad { color: var(--bad); }
+
+  #drop { display: block; padding: 28px; text-align: center; border: 2px dashed var(--line); border-radius: 12px;
+          background: var(--card); cursor: pointer; transition: border-color .2s, background .2s; }
+  #drop.over { border-color: var(--accent); background: #eef2ff; }
+  #drop strong { color: var(--accent); }
+  #files { display: none; }
+
+  .ask { display: flex; gap: 10px; }
+  .ask input { flex: 1; padding: 12px 14px; font: inherit; border: 1px solid var(--line); border-radius: 10px;
+               background: var(--card); color: var(--text); }
+  button.primary { padding: 12px 24px; font: inherit; font-weight: 600; color: #fff; background: var(--accent);
+                   border: 0; border-radius: 10px; cursor: pointer; }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  .card { margin-top: 12px; padding: 14px 18px; border-radius: 10px; background: var(--card);
+          border: 1px solid var(--line); }
+  #answer .from { margin-top: 6px; }
+  #answer.notyet { color: var(--muted); }
+
+  .tally { font-weight: 600; margin: 0 0 4px; }
+  #list .card { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 8px; }
+  #list .title { font-weight: 600; }
+  #list .summary { margin-top: 2px; }
+  .chip { flex: none; padding: 3px 12px; border-radius: 999px; font-size: .9rem; font-weight: 600; white-space: nowrap;
+          background: #e7f0fb; color: var(--wait); }
+  .chip.work { background: #fff3d6; color: var(--work); }
+  .chip.ok { background: #e6f4ea; color: var(--ok); }
+  .chip.bad { background: #fde8e8; color: var(--bad); }
+  .retry { display: block; margin-top: 2px; font-size: .85rem; color: var(--work); text-align: right; }
+  .error { color: var(--bad); }
+  #empty { color: var(--muted); }
+
+  #samples { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: .8rem;
+             color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 8px;
+             cursor: pointer; }
+  #samples:disabled { cursor: default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Brightleaf Knowledge Base</h1>
+  <p class="tagline">Add your documents, then ask questions about them.</p>
+
+  <label id="drop" for="files">
+    <strong>Drop .txt or .md files here</strong> or click to choose
+    <input id="files" type="file" accept=".txt,.md" multiple>
+  </label>
+  <p><span id="ack" class="note"></span></p>
+
+  <h2>Ask a question</h2>
+  <form class="ask" id="askForm">
+    <input id="question" placeholder="For example: How many days do customers have to return a product?" autocomplete="off">
+    <button id="askBtn" class="primary" disabled>Ask</button>
+  </form>
+  <div id="answer" class="card" hidden></div>
+
+  <h2>Documents</h2>
+  <p id="tally" class="tally"></p>
+  <p id="empty">No documents yet. Add some above.</p>
+  <div id="list"></div>
+</main>
+<button id="samples">Upload sample documents</button>
+
+<script>
+  const STATUS = {
+    uploaded:   ["In line for reading", "wait"],
+    extracting: ["Reading", "work"],
+    extracted:  ["In line for embedding", "wait"],
+    embedding:  ["Embedding", "work"],
+    embedded:   ["In line for indexing", "wait"],
+    indexing:   ["Indexing", "work"],
+    searchable: ["Ready to search", "ok"],
+    failed:     ["Couldn't process this file", "bad"],
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+  function say(text, bad = false) {
+    $("ack").textContent = text;
+    $("ack").className = bad ? "note bad" : "note";
+  }
+
+  // ---- Upload: each file is sent as base64; the server answers at once, the pipeline does the rest.
+  function readAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadFiles(files) {
+    files = [...files];
+    if (!files.length) return;
+    say(`Got it! We're adding ${files.length} document${files.length > 1 ? "s" : ""}.`);
+    const results = await Promise.all(files.map(async (file) => {
+      try {
+        const res = await fetch("/documents", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({filename: file.name, content_b64: await readAsBase64(file)})});
+        if (res.ok) return null;
+        const body = await res.json().catch(() => ({}));
+        return `${file.name}: ${body.detail || "couldn't be added"}`;
+      } catch { return `${file.name}: couldn't be added`; }
+    }));
+    const problems = results.filter(Boolean);
+    if (problems.length) say(problems.join(" · "), true);
+    refresh();
+  }
+
+  const drop = $("drop");
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); uploadFiles(e.dataTransfer.files); });
+  $("files").addEventListener("change", (e) => { uploadFiles(e.target.files); e.target.value = ""; });
+
+  // ---- Ask: the one place we wait for the AI, because someone is looking at the screen.
+  $("question").addEventListener("input", () => { $("askBtn").disabled = !$("question").value.trim(); });
+  $("askForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const question = $("question").value.trim();
+    if (!question) return;
+    const answer = $("answer");
+    answer.hidden = false;
+    answer.className = "card notyet";
+    answer.textContent = "Thinking…";
+    $("askBtn").disabled = true;
+    try {
+      const res = await fetch("/ask", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({question})});
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.detail || "Couldn't answer right now, please try again.");
+      answer.className = body.sources.length ? "card" : "card notyet";
+      answer.innerHTML = esc(body.answer) +
+        (body.sources.length ? `<div class="from small">From: ${body.sources.map(esc).join(", ")}</div>` : "");
+    } catch (err) {
+      answer.className = "card error";
+      answer.textContent = err.message || "Couldn't answer right now, please try again.";
+    } finally {
+      $("askBtn").disabled = !$("question").value.trim();
+    }
+  });
+
+  // ---- Documents: poll the list every second and show each document's progress.
+  function render(docs) {
+    $("empty").hidden = docs.length > 0;
+    const ready = docs.filter((d) => d.status === "searchable").length;
+    const failed = docs.filter((d) => d.status === "failed").length;
+    $("tally").textContent = docs.length
+      ? `${ready} of ${docs.length} ready to search` + (failed ? ` · ${failed} couldn't be processed` : "")
+      : "";
+    $("list").innerHTML = docs.map((d) => {
+      const [label, kind] = STATUS[d.status] || [d.status, "wait"];
+      const finished = d.status === "searchable" || d.status === "failed";
+      const retried = !finished && Number(d.retries) > 0 ? `<span class="retry">Took a second try…</span>` : "";
+      const detail = d.status === "failed"
+        ? `<div class="small error">${esc(d.error)}</div>`
+        : d.summary ? `<div class="summary small">${esc(d.summary)}</div>` : "";
+      return `<div class="card"><div><div class="title">${esc(d.title)}</div>${detail}</div>` +
+             `<div><span class="chip ${kind}">${esc(label)}</span>${retried}</div></div>`;
+    }).join("");
+  }
+
+  async function refresh() {
+    try {
+      const res = await fetch("/documents");
+      if (res.ok) render((await res.json()).documents);
+    } catch { /* server restarting: try again on the next tick */ }
+  }
+  refresh();
+  setInterval(refresh, 1000);
+
+  // ---- Presenter control: send the whole sample set at once (server side).
+  $("samples").addEventListener("click", async () => {
+    const btn = $("samples");
+    btn.disabled = true;
+    try {
+      const res = await fetch("/demo/upload-samples", {method: "POST"});
+      const body = await res.json();
+      if (res.ok) say(`Got it! We're adding ${body.count} documents.`);
+      else say(body.detail || "Couldn't upload the samples.", true);
+      refresh();
+    } catch { say("Couldn't upload the samples.", true); }
+    finally { btn.disabled = false; }
+  });
+</script>
+</body>
+</html>
