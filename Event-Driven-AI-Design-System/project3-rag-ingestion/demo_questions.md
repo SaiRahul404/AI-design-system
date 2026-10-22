@@ -24,7 +24,7 @@ yet."; a few seconds later the same question is answered.
 | Training budget | How much is the yearly training budget? | 1,200 euros per person |
 | Performance reviews | What is the highest rating on the review scale? | Oak |
 | Office access | How much does a replacement badge cost? | 15 euros (first one free) |
-| Sustainability | When must employees take the train instead of flying? | Trips under 500 km |
+| Sustainability | By when does Brightleaf want to be carbon neutral? | 2030 |
 | Wellness allowance | How many free therapy sessions do employees get? | Six per year, through Clearwater |
 
 **Not in any document** (should always get "I don't have that in the documents yet."):
