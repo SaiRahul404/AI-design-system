@@ -21,7 +21,9 @@ from embeddings import embed
 from llm import get_settings, one_line_summary
 from pipeline import STAGES, Handler, check_reclaim_is_safe, make_context, process_event, read_next
 from stages import extract, index, make_embed, make_summary
-from store import ensure_groups, get_doc, get_redis
+from store import ensure_groups, get_doc, get_redis, utf8_console
+
+utf8_console()
 
 REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
 

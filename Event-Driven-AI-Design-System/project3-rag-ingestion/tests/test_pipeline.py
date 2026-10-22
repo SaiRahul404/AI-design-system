@@ -3,7 +3,7 @@ import pytest
 
 from pipeline import (STAGES, Context, PermanentError, check_reclaim_is_safe, process_event, read_next, reclaim_one,
                       with_retries)
-from store import DLQ, EXTRACTED, UPLOADED, create_document, ensure_groups, get_doc, update_doc
+from store import DLQ, EMBEDDED, EXTRACTED, UPLOADED, create_document, ensure_groups, get_doc, update_doc
 
 
 @pytest.fixture
@@ -40,6 +40,27 @@ def test_second_delivery_is_skipped_and_publishes_nothing(r, doc_id):
     assert process_event(r, STAGES["extract"], doc_id, lambda *a: calls.append(1), CTX) == "skipped"
     assert calls == []
     assert r.xlen(EXTRACTED) == 1
+
+
+class NoBarePublish(fakeredis.FakeRedis):
+    """Fails if a stage publishes its next event on its own, outside one transaction with the done flag."""
+
+    def xadd(self, name, *args, **kwargs):
+        if name in (EXTRACTED, EMBEDDED):
+            raise AssertionError(f"{name} published outside the transaction that marks the stage done")
+        return super().xadd(name, *args, **kwargs)
+
+
+def test_next_event_and_done_flag_are_written_together(tmp_path):
+    # If they were separate, (a) a crash in between re-publishes the next event when redelivered, and
+    # (b) a fast downstream worker could set 'searchable' just before we overwrite it with 'embedded'.
+    r = NoBarePublish(decode_responses=True)
+    ensure_groups(r)
+    doc_id = create_document(r, "a.md", b"x", tmp_path)
+    assert process_event(r, STAGES["embed"], doc_id, noop, CTX) == "done"
+    assert r.xrange(EMBEDDED)[-1][1] == {"doc_id": doc_id}
+    doc = get_doc(r, doc_id)
+    assert doc["status"] == "embedded" and doc["done_embed"] == "1"
 
 
 def test_missing_document_is_skipped(r):

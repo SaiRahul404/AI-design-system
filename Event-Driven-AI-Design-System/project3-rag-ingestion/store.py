@@ -18,6 +18,7 @@ Events carry only a doc_id ("claim check"). The data lives elsewhere:
 
 import json
 import os
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -34,6 +35,14 @@ DOCS_ZSET = "docs"
 # (stream, consumer group). Two groups on doc-extracted = fan-out: each gets every event.
 GROUPS = [(UPLOADED, "extract"), (EXTRACTED, "embed"), (EXTRACTED, "summary"), (EMBEDDED, "index")]
 SOCKET_TIMEOUT_S = 10
+
+
+def utf8_console() -> None:
+    """Windows writes redirected output (pipes, log files) as cp1252, which can't print '☕' or
+    Japanese titles: a worker would crash on the print AFTER its work. Always print UTF-8."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def doc_key(doc_id: str) -> str:
@@ -103,8 +112,15 @@ def list_docs(r: redis.Redis) -> list[dict]:
     return docs
 
 
-def publish(r: redis.Redis, stream: str, doc_id: str) -> None:
-    r.xadd(stream, {"doc_id": doc_id})
+def finish_stage(r: redis.Redis, doc_id: str, output_stream: str | None, fields: dict) -> None:
+    """Publish the next event AND record that this stage is done, in ONE transaction (MULTI/EXEC).
+    Either both happen or neither: no duplicate next event after a crash, and the next stage can
+    never see the event before this stage's status is written (so it can't be overwritten)."""
+    tx = r.pipeline(transaction=True)
+    if output_stream:
+        tx.xadd(output_stream, {"doc_id": doc_id})
+    tx.hset(doc_key(doc_id), mapping=fields)
+    tx.execute()
 
 
 def dead_letter(r: redis.Redis, doc_id: str, stage: str, error: str) -> None:

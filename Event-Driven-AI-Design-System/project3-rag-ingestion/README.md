@@ -34,7 +34,7 @@ POST /ask ─▶ embed question ─▶ most similar SEARCHABLE chunks ─▶ cha
 | **Permanent errors** | An unreadable file is dead-lettered at once; no pointless retries | `pipeline.py` `PermanentError`, `stages.py` `extract` |
 | **Dead-letter queue** | Failures are parked with their stage and error; the other documents carry on | `pipeline.py` `process_event`, `store.py` `dead_letter` |
 | **Idempotency** | A redelivered event is skipped (`done_<stage>` flag); re-embedding overwrites, never duplicates | `pipeline.py` `process_event`, `stages.py` `make_embed` |
-| **Publish, then mark done, then ack** | A crash at any point means at worst a duplicate event (skipped), never a lost one | `pipeline.py` `process_event`, `worker.py` |
+| **Publish + mark done in one transaction, then ack** | The next event and "this stage is done" are written together (MULTI/EXEC): a crash never duplicates or loses the next event, and the next stage can't see it before this stage's status is saved | `store.py` `finish_stage`, `worker.py` |
 | **Heartbeat** | A worker busy on a long document says "still alive" after each chunk, so it isn't taken over | `pipeline.py` `make_context` (`XCLAIM … JUSTID`) |
 | **Crash recovery** | An event held by a dead worker is taken over by another worker of the same stage | `pipeline.py` `reclaim_one` (`XAUTOCLAIM`) |
 | **Synchronous where it fits** | Someone is watching the screen for an answer, so `/ask` calls the models directly | `search.py` `ask` |

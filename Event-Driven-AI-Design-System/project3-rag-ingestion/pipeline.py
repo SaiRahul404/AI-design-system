@@ -6,7 +6,7 @@ it saves its work and PUBLISHES an event that the next stage happens to listen t
 What each piece teaches:
   * STAGES                -> a chain of events: uploaded -> extracted -> embedded -> searchable
   * consumer group        -> every event goes to exactly ONE worker of that stage; add workers per stage
-  * process_event order   -> do the work, publish, mark done, then ack: a duplicate delivery is skipped
+  * process_event order   -> do the work, then publish + mark done in ONE transaction, then ack
   * with_retries          -> transient failures are retried with backoff (per call: per chunk for embed)
   * PermanentError        -> errors retrying can't fix go straight to the dead-letter queue
   * dead_letter           -> failures are parked with stage + error, never dropped
@@ -22,7 +22,7 @@ from typing import Callable, TypeVar
 import redis
 
 import llm
-from store import (EMBEDDED, EXTRACTED, UPLOADED, add_retry, dead_letter, ensure_groups, get_doc, publish,
+from store import (EMBEDDED, EXTRACTED, UPLOADED, add_retry, dead_letter, ensure_groups, finish_stage, get_doc,
                    update_doc)
 
 T = TypeVar("T")
@@ -97,14 +97,12 @@ def process_event(r: redis.Redis, stage: Stage, doc_id: str, handler: Handler, c
             update_doc(r, doc_id, status="failed", error=message, failed_stage=stage.name)
         return "failed"
 
-    # Publish BEFORE marking done: if we crash in between, the event is redelivered and the
-    # next stage skips the duplicate. The other order could lose the next event for good.
-    if stage.output_stream:
-        publish(r, stage.output_stream, doc_id)
+    # Publish the next event and mark this stage done TOGETHER (one transaction). The worker acks
+    # its input only after this: a crash before it means the event is redelivered and re-run.
     fields = {f"done_{stage.name}": 1, f"{stage.name}_done_at": time.time()}
     if stage.done_status:
         fields["status"] = stage.done_status
-    update_doc(r, doc_id, **fields)
+    finish_stage(r, doc_id, stage.output_stream, fields)
     return "done"
 
 

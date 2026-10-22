@@ -9,7 +9,9 @@ import time
 
 import redis
 
-from store import ensure_groups, get_redis, stats
+from store import ensure_groups, get_redis, stats, utf8_console
+
+utf8_console()
 
 
 def show(r) -> None:

@@ -23,7 +23,9 @@ from pydantic import BaseModel, Field
 from embeddings import embed
 from llm import answer_from_context
 from search import ask
-from store import create_document, ensure_groups, get_redis, list_docs
+from store import create_document, ensure_groups, get_redis, list_docs, utf8_console
+
+utf8_console()
 
 load_dotenv(Path(__file__).parent / ".env")
 
