@@ -72,3 +72,14 @@ def test_concurrent_first_requests_set_up_redis_once(monkeypatch):
     [t.join() for t in threads]
 
     assert len(created) == 1
+
+
+def test_index_serves_page_even_if_redis_down():
+    api.app.dependency_overrides[api.get_r] = lambda: DownRedis()
+    try:
+        response = TestClient(api.app).get("/")
+    finally:
+        api.app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert "AI Summarizer" in response.text

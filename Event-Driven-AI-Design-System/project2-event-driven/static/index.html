@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Summarizer</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --accent: #3b5bdb;
+          --ok: #2b8a3e; --bad: #c92a2a; --line: #dfe3ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 18px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 96px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; }
+  .tagline { color: var(--muted); margin: 0 0 24px; }
+  textarea { width: 100%; min-height: 160px; padding: 14px; font: inherit; border: 1px solid var(--line);
+             border-radius: 10px; background: var(--card); color: var(--text); resize: vertical; }
+  button.primary { margin-top: 12px; padding: 12px 28px; font: inherit; font-weight: 600; color: #fff;
+                   background: var(--accent); border: 0; border-radius: 10px; cursor: pointer; }
+  button.primary:disabled { opacity: .45; cursor: not-allowed; }
+  .card { margin-top: 20px; padding: 16px 18px; border-radius: 10px; background: var(--card);
+          border: 1px solid var(--line); }
+  .card.bad { border-color: var(--bad); color: var(--bad); }
+  .card.ok { border-color: var(--ok); }
+  .small { font-size: .9rem; color: var(--muted); }
+  .card.bad .small { color: var(--bad); }
+  .note { margin-left: 12px; color: var(--ok); font-weight: 600; }
+  .spinner { display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -2px;
+             border: 3px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+             animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #busy { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; font: inherit; font-size: .8rem;
+          color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 8px;
+          cursor: pointer; }
+  #busy:disabled { cursor: default; }
+
+  /* Project 2 only: the "My summaries" list */
+  .note.bad { color: var(--bad); }
+  h2 { font-size: 1.3rem; margin: 36px 0 8px; }
+  #list .card { margin-top: 10px; }
+  #list .title { font-weight: 600; }
+  #list .status { color: var(--muted); }
+  #list .card.ok .status { color: var(--ok); }
+  #list .summary { margin-top: 6px; }
+  #empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>AI Summarizer</h1>
+  <p class="tagline">Paste any text and get a short summary.</p>
+
+  <textarea id="text" placeholder="Paste your article, report or notes here…"></textarea>
+  <button id="go" class="primary" disabled>Summarize</button><span id="ack" class="note"></span>
+
+  <h2>My summaries</h2>
+  <p id="empty">Nothing yet. Your summaries will show up here.</p>
+  <div id="list"></div>
+</main>
+<button id="busy" hidden>Simulate 100 other users</button>
+
+<script>
+  const STORE = "my-summaries";  // [{id, title}], newest first; survives closing the tab
+  const text = document.getElementById("text");
+  const go = document.getElementById("go");
+  const ack = document.getElementById("ack");
+  const list = document.getElementById("list");
+  const empty = document.getElementById("empty");
+  const latest = {};  // id -> last job JSON from GET /jobs/{id}
+  let sending = false;
+
+  function load() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; }
+  }
+  function save(items) {
+    try { localStorage.setItem(STORE, JSON.stringify(items)); } catch { /* list just won't persist */ }
+  }
+  let items = load();
+
+  function titleOf(t) {
+    const words = t.trim().split(/\s+/);
+    return words.slice(0, 6).join(" ") + (words.length > 6 ? "…" : "");
+  }
+
+  function describe(job) {
+    if (!job) return { cls: "", status: "In line" };
+    const retried = Number(job.attempts) > 1;
+    if (job.status === "done") return { cls: "ok", status: "Done", summary: job.summary };
+    if (job.status === "failed")
+      return { cls: "bad", status: "Couldn't summarize this one — we kept your request so it can be retried later." };
+    if (retried) return { cls: "", status: "Took a second try…" };
+    if (job.status === "processing") return { cls: "", status: "Working on it" };
+    return { cls: "", status: "In line" };
+  }
+
+  function render() {
+    empty.hidden = items.length > 0;
+    list.replaceChildren(...items.map(({ id, title }) => {
+      const view = describe(latest[id]);
+      const div = document.createElement("div");
+      div.className = "card " + view.cls;
+      const t = document.createElement("div");
+      t.className = "title";
+      t.textContent = title;
+      const s = document.createElement("div");
+      s.className = "status";
+      s.textContent = (view.cls === "ok" ? "✅ " : view.cls === "bad" ? "" : "⏳ ") + view.status;
+      div.append(t, s);
+      if (view.summary !== undefined) {
+        const p = document.createElement("div");
+        p.className = "summary";
+        p.textContent = view.summary;
+        div.append(p);
+      }
+      return div;
+    }));
+  }
+
+  function finished(id) {
+    const job = latest[id];
+    return job && (job.status === "done" || job.status === "failed");
+  }
+
+  async function poll() {
+    const gone = [];
+    await Promise.all(items.filter(({ id }) => !finished(id)).map(async ({ id }) => {
+      try {
+        const response = await fetch(`/jobs/${id}`);
+        if (response.status === 404) gone.push(id);  // e.g. Redis was flushed between demos
+        else if (response.ok) latest[id] = await response.json();
+      } catch { /* server unreachable: keep the item, try again next tick */ }
+    }));
+    if (gone.length) { items = items.filter(({ id }) => !gone.includes(id)); save(items); }
+    render();
+  }
+
+  function refreshButton() { go.disabled = sending || !text.value.trim(); }
+  text.addEventListener("input", () => { ack.textContent = ""; refreshButton(); });
+
+  go.addEventListener("click", async () => {
+    sending = true;
+    refreshButton();
+    try {
+      const response = await fetch("/jobs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text.value }),
+      });
+      if (!response.ok) throw new Error(response.status);
+      const { job_id } = await response.json();
+      items.unshift({ id: job_id, title: titleOf(text.value) });
+      save(items);
+      render();
+      text.value = "";
+      ack.className = "note";
+      ack.textContent = "Got it! You can keep going.";
+    } catch {
+      ack.className = "note bad";
+      ack.textContent = "The service is unavailable right now. Please try again in a moment.";
+    } finally {
+      sending = false;
+      refreshButton();
+    }
+  });
+
+  render();
+  poll();
+  setInterval(poll, 1000);
+</script>
+</body>
+</html>
