@@ -41,8 +41,26 @@ def test_index_serves_page():
     assert "AI Summarizer" in response.text
 
 
-def test_index_does_not_need_a_worker_thread():
-    # sync endpoints share the 4-thread pool; the page must load during a burst
-    import asyncio
+def test_index_loads_while_all_threads_are_busy(monkeypatch):
+    # the page must load during a burst, when every one of the 4 threads is stuck in an LLM call
+    import threading
 
-    assert asyncio.iscoroutinefunction(app_module.index)
+    release = threading.Event()
+    monkeypatch.setattr(app_module, "summarize", lambda text: release.wait(10) and "S")
+    with TestClient(app_module.app) as c:
+        hogs = [threading.Thread(target=c.post, args=("/summarize",), kwargs={"json": {"text": "x"}})
+                for _ in range(app_module.SYNC_MAX_CONCURRENCY + 2)]
+        [t.start() for t in hogs]
+        page = {}
+        loader = threading.Thread(target=lambda: page.update(r=c.get("/")))
+        try:
+            import time
+            time.sleep(0.5)  # let the hogs take every thread
+            loader.start()
+            loader.join(timeout=3)
+            assert "r" in page, "GET / waited for a worker thread"
+            assert page["r"].status_code == 200
+        finally:
+            release.set()
+            [t.join() for t in hogs]
+            loader.join()

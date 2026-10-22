@@ -51,3 +51,23 @@ def test_not_running_after_flush(client, r):
         r.delete(job_key(job_id))
 
     assert client.get("/demo/busy").json() == {"running": False}
+
+
+def test_two_simultaneous_clicks_start_only_one_burst(client, r, monkeypatch):
+    import threading
+    import time
+
+    real_enqueue = api.enqueue_job
+
+    def slow_enqueue(r, text):
+        time.sleep(0.002)  # widen the window between "not running" and "burst recorded"
+        return real_enqueue(r, text)
+
+    monkeypatch.setattr(api, "enqueue_job", slow_enqueue)
+    codes = []
+    clicks = [threading.Thread(target=lambda: codes.append(client.post("/demo/busy").status_code)) for _ in range(2)]
+    [t.start() for t in clicks]
+    [t.join() for t in clicks]
+
+    assert sorted(codes) == [202, 409]
+    assert r.xlen(STREAM) == 100

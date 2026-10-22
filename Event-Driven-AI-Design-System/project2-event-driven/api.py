@@ -21,6 +21,7 @@ REDIS_DOWN = "Redis unavailable - run: docker compose up -d"
 STATIC_DIR = Path(__file__).parent / "static"
 BURST_SIZE = 100  # "Simulate 100 other users" on the demo page
 BURST_KEY = "demo:busy-jobs"  # Redis list: job ids of the current simulated burst
+_burst_lock = threading.Lock()  # two clicks at once (e.g. audience devices) must not start two bursts
 
 app = FastAPI(title="Project 2 - Event-Driven Summarizer")
 _redis = None
@@ -78,11 +79,12 @@ def burst_running(r: redis.Redis) -> bool:
 
 @app.post("/demo/busy", status_code=202, include_in_schema=False)
 def start_busy(r: redis.Redis = Depends(get_r)):
-    if burst_running(r):
-        raise HTTPException(status_code=409, detail="busy day already running")
-    r.delete(BURST_KEY)
-    ids = [enqueue_job(r, SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]) for i in range(BURST_SIZE)]
-    r.rpush(BURST_KEY, *ids)
+    with _burst_lock:
+        if burst_running(r):
+            raise HTTPException(status_code=409, detail="busy day already running")
+        r.delete(BURST_KEY)
+        ids = [enqueue_job(r, SAMPLE_TEXTS[i % len(SAMPLE_TEXTS)]) for i in range(BURST_SIZE)]
+        r.rpush(BURST_KEY, *ids)
     return {"started": BURST_SIZE}
 
 

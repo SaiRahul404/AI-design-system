@@ -18,7 +18,7 @@ import anyio.to_thread
 import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from llm import summarize
@@ -27,6 +27,7 @@ from samples import SAMPLE_TEXTS
 load_dotenv(Path(__file__).parent / ".env")
 SYNC_MAX_CONCURRENCY = int(os.getenv("SYNC_MAX_CONCURRENCY", "4"))
 STATIC_DIR = Path(__file__).parent / "static"
+INDEX_HTML = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
 BURST_SIZE = 100  # "Simulate 100 other users" on the demo page
 _burst_task: asyncio.Task | None = None  # strong reference, or the task can be garbage-collected
 
@@ -45,8 +46,9 @@ app = FastAPI(title="Project 1 - Synchronous Summarizer", lifespan=lifespan)
 
 @app.get("/", include_in_schema=False)
 async def index():
-    # async on purpose: sync endpoints wait for one of the few threads, so the page would hang under load
-    return FileResponse(STATIC_DIR / "index.html")
+    # Served from memory by an async endpoint: anything touching a thread (sync endpoints, FileResponse's
+    # file reads) waits in line for one of the few threads, so the page would hang during a burst.
+    return HTMLResponse(INDEX_HTML)
 
 
 class SummarizeRequest(BaseModel):
