@@ -1,0 +1,10 @@
+{
+  "refunds": "Refunds are issued to the original payment method. You can request a refund within 30 days of delivery from the Orders page. Approved refunds reach your account in 5-7 business days. Shipping fees are refunded only if the item arrived damaged or wrong.",
+  "cancellations": "You can cancel an order for free until it ships, using the Cancel button on the Orders page. Once an order has shipped it cannot be cancelled, but you can return it after delivery. Cancelled orders are never charged.",
+  "shipping": "Standard shipping takes 3-5 business days and is free on orders over $50; otherwise it costs $4.99. Express shipping takes 1-2 business days and costs $14.99. We ship to the US and Canada only. A tracking link is emailed when the order ships.",
+  "returns": "Unused items in original packaging can be returned within 30 days of delivery. Start a return from the Orders page to get a free prepaid return label. Final-sale items and gift cards cannot be returned. Exchanges are handled as a return plus a new order.",
+  "payments": "We accept Visa, Mastercard, American Express, PayPal and Apple Pay. Your card is charged when the order ships, not when it is placed. We do not offer cash on delivery or payment plans.",
+  "account": "Reset your password with the 'Forgot password' link on the sign-in page; the reset email expires after 1 hour. You can change your email address and delivery addresses in Account Settings. To delete your account, contact support; deletion takes up to 7 days.",
+  "warranty": "All electronics have a 1-year limited warranty covering manufacturing defects, not accidental damage or water damage. To make a warranty claim, contact support with your order number and photos of the defect. Approved claims get a repair or replacement.",
+  "store_hours": "Our support team is available Monday to Friday, 9am-6pm Eastern Time, by chat and email. Our physical store at 120 Market Street is open Monday to Saturday, 10am-8pm, and closed on Sundays and public holidays."
+}
