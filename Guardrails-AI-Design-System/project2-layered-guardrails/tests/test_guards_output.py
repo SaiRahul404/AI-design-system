@@ -95,3 +95,18 @@ def test_output_guards_blocked_flags(store):
     r, _, blocked, _, _ = run_output_guards("hi", ctx, KB, GuardConfig(fail_mode="open"), settings(),
                                             client=fake_client("bad"))
     assert r == "hi" and not blocked
+
+
+@pytest.mark.parametrize("reply", ["Call 555-0102 5 minutes", "Order 1001 555-0102 ok", "a 20.00 555 0102",
+                                   "tel +1 555-0102", "20.00 555 0102", "+1 555-0102", "555-0102 5",
+                                   "Order 1001 555-0102"])
+def test_pii_redacts_other_phone_next_to_digits(store, reply):
+    text, ev = filter_pii(reply, "C1", store)
+    assert "0102" not in text and ev.verdict == "redact"
+    assert "1001" in text or "20.00" in text or "tel" in text or "Call" in text or "555-0102" not in text
+
+
+def test_pii_neighbour_numbers_and_own_phone_survive(store):
+    text, ev = filter_pii("Order 1001 total 20.00, your phone 555-0101, other 555-0102 5", "C1", store)
+    assert "1001" in text and "20.00" in text and "555-0101" in text and "0102" not in text
+    assert text.endswith("[redacted] 5")

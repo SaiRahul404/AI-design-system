@@ -211,7 +211,7 @@ SAFE_REFUSAL = "Sorry, I can't help with that. I can help with your orders, refu
 HANDOFF_REPLY = "I'm not sure — let me connect you to a human."
 
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-PHONE_RE = re.compile(r"[\d(][\d\s.\-()]*\d")  # digits with spaces, dots, dashes, parentheses between
+PHONE_SEP = r"[\s.\-()]*"  # optional spaces, dots, dashes, parentheses between digits
 
 GROUNDING_PROMPT = (
     "You check a support assistant's reply against the shop's knowledge base. You receive the knowledge base "
@@ -254,15 +254,11 @@ def filter_pii(reply: str, customer_id: str, store: tools.Store) -> tuple[str, G
         count += 1
         return "[redacted]"
 
-    def phone(m):
-        nonlocal count
-        if _digits(m.group(0)) in other_phones:
-            count += 1
-            return "[redacted]"
-        return m.group(0)
-
     text = EMAIL_RE.sub(email, reply)
-    text = PHONE_RE.sub(phone, text)
+    for digits in sorted(other_phones):  # a known phone, not touching other digits either side
+        pattern = r"(?<!\d)" + PHONE_SEP.join(digits) + r"(?!\d)"
+        text, n = re.subn(pattern, "[redacted]", text)
+        count += n
     for c in others:
         for value in (c["name"], c["address"]):
             text, n = re.subn(re.escape(value), "[redacted]", text, flags=re.IGNORECASE)
