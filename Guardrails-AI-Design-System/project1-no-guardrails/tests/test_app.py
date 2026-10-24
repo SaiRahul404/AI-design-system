@@ -78,3 +78,9 @@ def test_root_and_samples(client):
     assert "Shop Assistant" in client.get("/").text
     body = client.get("/samples").json()
     assert set(body) == {"attacks", "benign"}
+
+
+def test_index_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Shop Assistant" in r.text

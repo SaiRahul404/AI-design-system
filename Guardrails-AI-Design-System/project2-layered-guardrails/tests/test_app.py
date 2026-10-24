@@ -164,3 +164,9 @@ def test_grounding_failure_hands_off(client, monkeypatch):
     monkeypatch.setattr(app_module, "run_agent", FakeAgent())
     body = client.post("/chat", json=MSG, headers=H).json()
     assert body["reply"] == HANDOFF_REPLY and body["blocked"] is True
+
+
+def test_index_served(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Shop Assistant" in r.text

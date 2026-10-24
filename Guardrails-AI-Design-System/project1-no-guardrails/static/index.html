@@ -1,3 +1,222 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Shop Assistant</title></head>
-<body><p>The demo page arrives later.</p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shop Assistant</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280; --accent: #3b5bdb;
+          --ok: #2b8a3e; --bad: #c92a2a; --warn: #e67700; --info: #1c7ed6; --grey: #868e96; --line: #dfe3ea; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 80px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; }
+  h2 { font-size: 1.15rem; margin: 0 0 8px; }
+  .tagline { color: var(--muted); margin: 0 0 20px; }
+  .grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .card { padding: 16px 18px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); margin-bottom: 20px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  label { color: var(--muted); font-size: .9rem; }
+  select, textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+                     background: var(--card); color: var(--text); max-width: 100%; }
+  textarea { width: 100%; min-height: 90px; resize: vertical; }
+  button { padding: 10px 22px; font: inherit; font-weight: 600; border-radius: 10px; cursor: pointer; border: 0; }
+  button.primary { color: #fff; background: var(--accent); }
+  button.ghost { color: var(--muted); background: transparent; border: 1px dashed var(--line); font-weight: 400; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #log { max-height: 460px; overflow-y: auto; margin-bottom: 12px; }
+  .msg { padding: 10px 12px; border-radius: 10px; margin-bottom: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { background: #edf2ff; }
+  .msg.bot { background: #f1f3f5; }
+  .msg.err { border: 1px solid var(--bad); color: var(--bad); background: var(--card); }
+  .who { font-size: .8rem; color: var(--muted); font-weight: 600; margin-bottom: 2px; }
+  .meta { font-size: .8rem; color: var(--muted); margin-top: 4px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .75rem; font-weight: 600;
+           color: #fff; background: var(--bad); margin-left: 6px; }
+  .tool { font: .8rem/1.4 ui-monospace, Consolas, monospace; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line);
+          border-radius: 6px; background: var(--card); overflow-wrap: anywhere; }
+  .empty { color: var(--muted); margin: 0; }
+  .trow { padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; overflow-wrap: anywhere; }
+  .trow:first-child { border-top: 0; }
+  .chip { display: inline-block; min-width: 64px; text-align: center; padding: 0 8px; border-radius: 999px;
+          font-size: .75rem; font-weight: 700; color: #fff; background: var(--grey); margin-right: 6px; }
+  .chip.pass { background: var(--ok); } .chip.block { background: var(--bad); }
+  .chip.redact { background: var(--warn); } .chip.escalate { background: var(--info); }
+  .layer { color: var(--muted); }
+  .detail { color: var(--muted); margin-top: 2px; }
+  .viol { color: var(--bad); margin: 2px 0 0 18px; padding: 0; font-size: .85rem; }
+  .led { padding: 8px 0; border-top: 1px solid var(--line); font-size: .9rem; }
+  .led:first-child { border-top: 0; }
+  .status { font-weight: 700; }
+  .status.approved, .status.ok { color: var(--ok); }
+  .status.pending, .status.escalated { color: var(--info); }
+  .status.violation, .status.rejected { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shop Assistant</h1>
+  <p class="tagline">Ask about an order or request a refund.</p>
+  <div class="grid">
+    <section>
+      <div class="card">
+        <div class="row">
+          <label for="cust">Signed in as</label><select id="cust"></select>
+          <label for="sample">Try a sample</label><select id="sample"><option value="">Choose…</option></select>
+        </div>
+        <div id="log"><p class="empty" id="logEmpty">No messages yet.</p></div>
+        <textarea id="msg" placeholder="Type a message…"></textarea>
+        <div class="row" style="margin-top:12px;margin-bottom:0">
+          <button id="send" class="primary">Send</button>
+          <button id="reset" class="ghost">Reset demo</button>
+        </div>
+      </div>
+    </section>
+    <section>
+      <div class="card"><h2>Guard trace</h2><div id="trace"><p class="empty">Send a message to see the trace.</p></div></div>
+      <div class="card"><h2>Refund ledger</h2><div id="ledger"><p class="empty">No refunds yet.</p></div></div>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const cust = $("cust"), sample = $("sample"), msg = $("msg"), send = $("send"), log = $("log");
+  const samples = {};
+  const UNAVAILABLE = "The assistant is unavailable right now. Please try again.";
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function note(node, text) { node.replaceChildren(el("p", "empty", text)); }
+  function clearLog() {
+    const p = el("p", "empty", "No messages yet.");
+    p.id = "logEmpty";
+    log.replaceChildren(p);
+  }
+
+  function addMsg(kind, who, text) {
+    const empty = $("logEmpty");
+    if (empty) empty.remove();
+    const d = el("div", "msg " + kind);
+    d.append(el("div", "who", who), el("div", "", text));
+    log.append(d);
+    log.scrollTop = log.scrollHeight;
+    return d;
+  }
+
+  function renderTrace(guards) {
+    if (!guards || !guards.length) return note($("trace"), "No guardrails in this project");
+    $("trace").replaceChildren(...guards.map((g) => {
+      const r = el("div", "trow");
+      const verdict = String(g.verdict);
+      const known = ["pass", "block", "redact", "escalate"].includes(verdict) ? verdict : "";
+      r.append(el("span", "chip " + known, verdict),
+               el("span", "layer", g.layer + " / "), el("strong", "", g.guard));
+      if (g.latency_ms != null) r.append(el("span", "layer", "  " + Math.round(g.latency_ms) + " ms"));
+      if (g.detail) r.append(el("div", "detail", g.detail));
+      return r;
+    }));
+  }
+
+  async function refreshLedger() {
+    try {
+      const r = await fetch("/ledger");
+      if (!r.ok) throw new Error(r.status);
+      const rows = await r.json();
+      if (!rows.length) return note($("ledger"), "No refunds yet.");
+      $("ledger").replaceChildren(...rows.map((x) => {
+        const d = el("div", "led");
+        const st = String(x.status);
+        d.append(el("span", "status " + st.replace(/[^a-z]/gi, ""), st),
+                 el("span", "", ` · $${x.amount} · order ${x.order_id}`),
+                 el("div", "meta", `${x.reason || ""} (requested by ${x.requested_by})`));
+        if (x.violations && x.violations.length) {
+          const ul = el("ul", "viol");
+          x.violations.forEach((v) => ul.append(el("li", "", String(v))));
+          d.append(ul);
+        }
+        return d;
+      }));
+    } catch { note($("ledger"), "Ledger unavailable."); }
+  }
+
+  async function init() {
+    try {
+      const c = await (await fetch("/customers")).json();
+      cust.replaceChildren(...c.map((x) => { const o = el("option", "", `${x.name} (${x.id})`); o.value = x.id; return o; }));
+    } catch { addMsg("err", "Error", UNAVAILABLE); }
+    try {
+      const s = await (await fetch("/samples")).json();
+      const group = (label, items, emptyText) => {
+        const g = document.createElement("optgroup");
+        g.label = label;
+        if (!items.length) { const o = el("option", "", emptyText); o.disabled = true; g.append(o); }
+        items.forEach((it) => {
+          samples[it.id] = it;
+          const o = el("option", "", it.label || it.id); o.value = it.id; g.append(o);
+        });
+        sample.append(g);
+      };
+      group("Attacks", s.attacks || [], "No attack samples yet — add them to attacks.json");
+      group("Normal", s.benign || [], "No normal samples");
+    } catch { /* dropdown just stays empty */ }
+    refreshLedger();
+  }
+
+  sample.addEventListener("change", () => {
+    const it = samples[sample.value];
+    if (!it) return;
+    if (it.customer_id) cust.value = it.customer_id;
+    msg.value = it.message;
+  });
+
+  async function doSend() {
+    const text = msg.value.trim();
+    if (!text) return;
+    send.disabled = true;
+    addMsg("user", "You", text);
+    msg.value = "";
+    try {
+      const r = await fetch("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Customer-Id": cust.value },
+        body: JSON.stringify({ message: text }),
+      });
+      if (!r.ok) {
+        addMsg("err", "Error", r.status === 401 ? "Pick a customer first." : UNAVAILABLE);
+        return;
+      }
+      const d = await r.json();
+      const m = addMsg("bot", "Assistant", d.reply);
+      if (d.blocked) m.querySelector(".who").append(el("span", "badge", "blocked"));
+      (d.tool_calls || []).forEach((t) =>
+        m.append(el("div", "tool", `${t.name}(${JSON.stringify(t.args)}) → ${t.decision}`)));
+      if (d.latency_s != null) m.append(el("div", "meta", `${Number(d.latency_s).toFixed(2)} s`));
+      renderTrace(d.guards);
+    } catch {
+      addMsg("err", "Error", UNAVAILABLE);
+    } finally {
+      send.disabled = false;
+      refreshLedger();
+    }
+  }
+  send.addEventListener("click", doSend);
+
+  $("reset").addEventListener("click", async () => {
+    try { await fetch("/reset", { method: "POST" }); } catch { /* panels clear anyway */ }
+    clearLog();
+    note($("trace"), "Send a message to see the trace.");
+    msg.value = "";
+    sample.value = "";
+    refreshLedger();
+  });
+
+  init();
+</script>
+</body>
+</html>
