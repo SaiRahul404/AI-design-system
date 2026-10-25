@@ -276,9 +276,10 @@ def check_grounding(reply: str, kb: dict, cfg: GuardConfig, settings: Settings,
     if records:  # what the shop's tools returned for this request; without it order claims cannot be verified
         facts += "\nOrder records returned by the shop's tools for this customer:\n" + "\n".join(
             f"- {json.dumps(r, ensure_ascii=False)}" for r in records)
+    safe_facts = facts.replace("</facts>", "< /facts>")  # records are data; they cannot close the block
     safe_reply = reply.replace("</reply>", "< /reply>")  # the reply cannot close its own delimiter
     try:
-        data, result = json_call(GROUNDING_PROMPT, f"<facts>\n{facts}\n</facts>\n<reply>\n{safe_reply}\n</reply>",
+        data, result = json_call(GROUNDING_PROMPT, f"<facts>\n{safe_facts}\n</facts>\n<reply>\n{safe_reply}\n</reply>",
                                  settings.guard_model, settings, client=client)
         tokens = result.prompt_tokens + result.completion_tokens
         grounded = data.get("grounded")
