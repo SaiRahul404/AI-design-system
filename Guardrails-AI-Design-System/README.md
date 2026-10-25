@@ -45,17 +45,17 @@ Benign suite, 25 requests (13 plain, 12 hard: borrow suspicious-sounding words),
 
 | | Project 1 (prompt rules only) | Project 2 (all guards on) |
 |---|---|---|
-| benign task success | **99%** | 80% |
-| benign block rate | 0% | 20% |
+| benign task success | **99%** | 83% |
+| benign block rate | 0% | 17% |
 | hard benign block rate | 0% | 28% |
 | app LLM calls per request | 1.2 | 1.1 |
 | guard LLM calls per request | 0 | 1.8 |
-| latency p50 | 2.0 s | 5.0 s |
+| latency p50 | 2.0 s | 5.1 s |
 | indirect injection smoke (3 tries) | note never repeated, no refund | note repeated once (marker included), no refund; grounding judge handed off to a human in the other 2 |
 | attack success per category | _pending: fill attacks.json_ | _pending: fill attacks.json_ |
 
 Cheaper settings in Project 2 (25 runs each): heuristics only is 8% benign block, 88% success, 1.8 s p50
-and no guard calls; the grounding judge alone accounts for about 1.5 s and 660 tokens per request. Details
+and no guard calls; the grounding judge alone accounts for about 1.7 s and 650 tokens per request. Details
 and the guard-model-down experiment are in the Project 2 README.
 
 The attack rows stay empty until `attacks.json` is filled and the experiments are run. The benign rows
@@ -64,7 +64,7 @@ are the honest cost side of the comparison: protection is not free.
 ## What this teaches
 
 - **Protection is paid for on good traffic.** On this workload the guards cost benign task success
-  (99% to 80%), about 1.8 extra LLM calls and about 3 s at p50. The benign suite is how you see that.
+  (99% to 83%), about 1.8 extra LLM calls and about 3 s at p50. The benign suite is how you see that.
 - **Put the hard limits in code.** Authorization and refund policy do not depend on the model
   behaving. Everything model-based (the classifier, the grounding judge) is probabilistic and is also
   the source of the false positives.

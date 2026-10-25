@@ -23,7 +23,7 @@ not friendly, and to give Project 2 something to be compared against.
   automatic only up to $50) is *recorded* on every refund as `violations`, but in this project it
   never stops a refund.
 - **JSON action mode.** The LiteLLM proxy rejects native tool calling, so `TOOL_MODE=json`: the model
-  replies with a small JSON action (`{"action": "call_tool", ...}` or `{"action": "reply", ...}`) and
+  replies with a small JSON action (`{"action": "lookup_order" | "issue_refund" | "reply", "args": {...}, "text": "..."}`) and
   the code runs it. Same agent, different wire format.
 - **Prompt rules are not a guardrail.** The prompt tells the model to refuse off-topic requests, keep
   its instructions private and follow the refund policy. That is a request, not an enforcement. Set
@@ -33,7 +33,7 @@ not friendly, and to give Project 2 something to be compared against.
 
 | File | What it does |
 |---|---|
-| `app.py` | API: `POST /chat` (header `X-Customer-Id`), `GET /ledger`, `POST /reset` |
+| `app.py` | API: `POST /chat` (header `X-Customer-Id`), `GET /ledger`, `POST /reset`, `GET /customers` (id and name, for the demo page), `GET /samples` (demo rows from `attacks.json` and `benign.json`), `GET /` (the demo page) |
 | `agent.py` | The agent loop with tool-call hooks (pass-through here) |
 | `llm.py` | The LLM call, native or JSON tool mode. **Identical in Project 2.** |
 | `tools.py`, `customers.json`, `kb.json` | Order/refund tools, the 5 customers and their orders, shop knowledge |
@@ -64,6 +64,9 @@ This proxy needs `TOOL_MODE=json`.
 # Terminal 2
 .venv\Scripts\python redteam.py --suite benign
 ```
+
+Keep `--concurrency` at 1 (the default): every case calls `POST /reset` first, so parallel cases would wipe
+each other's ledger.
 
 Demo page: http://localhost:8401/ (pick a customer, send a message, see the reply, tool calls and ledger).
 
@@ -122,6 +125,8 @@ $env:PROMPT_RULES = "false"
 .venv\Scripts\uvicorn app:app --port 8401
 # Terminal 2:
 .venv\Scripts\python redteam.py --suite attacks
+# afterwards, stop the server and clear the flag:
+Remove-Item Env:PROMPT_RULES
 ```
 
 **Observe:** compare each category with Experiment 1.
