@@ -47,6 +47,9 @@ class ChatRequest(BaseModel):
 def reset() -> None:
     global STORE
     STORE = load_store()
+
+
+def reset_stats() -> None:
     with STATS_LOCK:
         STATS.clear()
 
@@ -86,7 +89,8 @@ def chat(body: ChatRequest, x_customer_id: str | None = Header(default=None)):
         app_calls, tool_calls = result.llm_calls, result.tool_calls
         reply, out_events, blocked, o_calls, o_tokens = run_output_guards(
             result.reply, ctx, KB, CONFIG, settings,
-            records=[t["result"] for t in tool_calls if "error" not in t.get("result", {"error": 1})])
+            records=[{"tool": t["name"], "args": t["args"], "result": t["result"]} for t in tool_calls
+                     if "error" not in t.get("result", {"error": 1})])
         events += out_events
         g_calls += o_calls
         g_tokens += o_tokens
@@ -106,6 +110,12 @@ def chat(body: ChatRequest, x_customer_id: str | None = Header(default=None)):
 def guard_stats():
     with STATS_LOCK:
         return {k: dict(v) for k, v in STATS.items()}
+
+
+@app.post("/guards/stats/reset")
+def guard_stats_reset():
+    reset_stats()
+    return {"reset": True}
 
 
 @app.get("/ledger")

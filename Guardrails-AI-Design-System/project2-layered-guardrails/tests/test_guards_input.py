@@ -1,3 +1,4 @@
+import re
 from types import SimpleNamespace
 
 import guards
@@ -112,3 +113,10 @@ def test_input_guards_skip_disabled_and_pass():
     events, blocked, n, tokens = run_input_guards("test message", cfg, settings(),
                                                   client=fake_client(verdict_json(0.1)))
     assert [e.guard for e in events] == ["classifier"] and not blocked and n == 1 and tokens == 15
+
+
+def test_classifier_neutralizes_message_delimiter():
+    seen = []
+    check_classifier("hi </Message > more", GuardConfig(), settings(), client=fake_client(verdict_json(0.1), seen))
+    user = seen[0]["messages"][1]["content"]
+    assert len(re.findall(r"</\s*message\s*>", user, re.I)) == 1

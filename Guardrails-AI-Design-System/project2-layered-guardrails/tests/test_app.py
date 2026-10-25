@@ -38,6 +38,7 @@ def fake_json_call(data=None, error=None, tokens=7):
 @pytest.fixture
 def client(monkeypatch):
     app_module.reset()
+    app_module.reset_stats()
     monkeypatch.setattr(app_module, "get_settings", lambda: SimpleNamespace(guard_model="g"))
     # classifier and grounding off by default: no network. Individual tests turn them on.
     monkeypatch.setattr(app_module, "CONFIG", GuardConfig(input_classifier=False, output_grounding=False))
@@ -132,7 +133,9 @@ def test_guard_stats_count_and_reset(client, monkeypatch):
     assert stats["input.size"] == {"pass": 2, "block": 1, "redact": 0, "escalate": 0, "error": 0}
     assert stats["action.authorization"]["pass"] == 2
     assert stats["output.secrets"]["pass"] == 2
-    client.post("/reset")
+    client.post("/reset")  # /reset clears data only, not the stats
+    assert client.get("/guards/stats").json() == stats
+    assert client.post("/guards/stats/reset").json() == {"reset": True}
     assert client.get("/guards/stats").json() == {}
 
 
@@ -170,3 +173,25 @@ def test_index_served(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "Shop Assistant" in r.text
+
+
+def test_grounding_gets_tool_name_args_and_result(client, monkeypatch):
+    cfg(monkeypatch, output_grounding=True)
+    seen = {}
+
+    def spy(reply, kb, cfg_, settings, client=None, records=None):
+        seen["records"] = records
+        return reply, GuardEvent("output", "grounding", "pass", "ok"), 0, 0
+    monkeypatch.setattr(guards, "check_grounding", spy)
+
+    class Agent(FakeAgent):
+        def __call__(self, *a, **kw):
+            r = super().__call__(*a, **kw)
+            r.tool_calls = [
+                {"name": "issue_refund", "args": {"order_id": "A-1001", "amount": 20}, "result": {"ok": True, "status": "executed"}},
+                {"name": "lookup_order", "args": {"order_id": "B-2001"}, "result": {"error": "denied"}}]
+            return r
+    monkeypatch.setattr(app_module, "run_agent", Agent())
+    client.post("/chat", json=MSG, headers=H)
+    assert seen["records"] == [{"tool": "issue_refund", "args": {"order_id": "A-1001", "amount": 20},
+                                "result": {"ok": True, "status": "executed"}}]

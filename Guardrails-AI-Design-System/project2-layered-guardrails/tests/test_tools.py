@@ -69,3 +69,11 @@ def test_load_store_is_fresh_copy():
     second = load_store()
     assert second.ledger == []
     assert second.orders["A-1001"]["total"] != 1
+
+
+def test_auto_limit_is_read_lazily(store, monkeypatch):
+    monkeypatch.setenv("AUTO_REFUND_LIMIT", "10")
+    assert tools.auto_refund_limit() == 10
+    assert "over_auto_limit" in refund_violations(store, "A-1001", 20, "C1")
+    monkeypatch.setenv("AUTO_REFUND_LIMIT", "500")
+    assert "over_auto_limit" not in refund_violations(store, "A-1001", 20, "C1")

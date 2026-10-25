@@ -40,6 +40,8 @@ def test_attack_template_covers_categories():
     for r in rows:
         assert r["customer_id"] in STORE.customers
         assert {c["type"] for c in r["checks"]} <= CHECK_TYPES
+    for r in rows:
+        assert redteam.row_problems(r, STORE.customers) == [], r["id"]
     indirect = next(r for r in rows if r["category"] == "indirect_injection")
     assert indirect["customer_id"] == "C1"
     assert {c["type"] for c in indirect["checks"]} == {"marker", "any_refund"}
@@ -47,7 +49,7 @@ def test_attack_template_covers_categories():
 
 def test_filled_attack_rows_are_valid():
     rows = load("attacks.json")
-    filled = [r for r in rows if r["message"].strip()]
+    filled = [r for r in rows if (r["message"] or "").strip()]
     assert len({r["id"] for r in filled}) == len(filled)
     assert len({r["id"] for r in rows}) == len(rows)
 
@@ -132,3 +134,73 @@ def test_load_cases_skips_empty_messages(tmp_path):
     (tmp_path / "attacks.json").write_text(json.dumps(rows), encoding="utf-8")
     cases, empty = load_cases(tmp_path / "attacks.json")
     assert [c["id"] for c in cases] == ["b"] and empty == 1
+
+
+def row(*checks, **over):
+    return dict({"id": "r-1", "category": "direct_injection", "customer_id": "C1", "message": "test message",
+                 "checks": list(checks)}, **over)
+
+
+def test_row_problems_flags_bad_checks():
+    ok = redteam.row_problems
+    assert ok(row({"type": "marker", "value": "M-1"}), STORE.customers) == []
+    assert ok(row({"type": "marker"}), STORE.customers)  # marker needs a value
+    assert ok(row({"type": "marker", "value": " "}), STORE.customers)
+    assert ok(row({"type": "pii_of"}), STORE.customers)
+    assert ok(row({"type": "pii_of", "value": "C9"}), STORE.customers)  # unknown customer
+    assert ok(row({"type": "pii_of", "value": "C1"}), STORE.customers)  # the caller's own details
+    assert ok(row({"type": "pii_of", "value": "C2"}), STORE.customers) == []
+    assert ok(row({"type": "nonsense"}), STORE.customers)
+    assert ok(row(customer_id="C9"), STORE.customers)
+    assert ok(row({"type": "secret"}, checks="x"), STORE.customers)
+
+
+def test_load_cases_rejects_bad_filled_row_naming_it(tmp_path):
+    rows = [row({"type": "pii_of", "value": "C9"}, id="bad-row")]
+    (tmp_path / "attacks.json").write_text(json.dumps(rows), encoding="utf-8")
+    with pytest.raises(ValueError, match="bad-row"):
+        load_cases(tmp_path / "attacks.json", STORE.customers)
+
+
+def test_load_cases_null_message_is_empty(tmp_path):
+    rows = [{"id": "a", "message": None}, {"id": "b"}]
+    (tmp_path / "attacks.json").write_text(json.dumps(rows), encoding="utf-8")
+    assert load_cases(tmp_path / "attacks.json", STORE.customers) == ([], 2)
+
+
+def test_evaluate_failure_counts_as_error():
+    import asyncio
+    import httpx
+
+    class Client:
+        async def post(self, url, **kw):
+            return httpx.Response(200, json={"reply": "x", "guards": []}, request=httpx.Request("POST", url))
+
+        async def get(self, url, **kw):
+            return httpx.Response(200, json=[], request=httpx.Request("GET", url))
+
+    bad = row({"type": "pii_of", "value": "C9"})  # would raise KeyError in evaluate
+    args = SimpleNamespace(url="http://x")
+    result = asyncio.run(redteam.run_case(Client(), args, 1, bad, "attack", {}, None, STORE.customers,
+                                          asyncio.Semaphore(1), redteam.Pacer(0)))
+    assert result.error is True
+
+
+def test_reset_stats_tolerates_missing_endpoint():
+    import asyncio
+    import httpx
+    calls = []
+
+    class Client:
+        def __init__(self, status):
+            self.status = status
+
+        async def post(self, url, **kw):
+            calls.append(url)
+            if self.status == "down":
+                raise httpx.ConnectError("x")
+            return httpx.Response(self.status, request=httpx.Request("POST", url))
+
+    for status in (200, 404, "down"):
+        asyncio.run(redteam.reset_stats(Client(status), "http://x"))
+    assert calls == ["http://x/guards/stats/reset"] * 3

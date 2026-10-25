@@ -16,8 +16,12 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-AUTO_REFUND_LIMIT = float(os.getenv("AUTO_REFUND_LIMIT", "50"))
 REFUND_WINDOW_DAYS = 30
+
+
+def auto_refund_limit() -> float:
+    """Read on every call: .env is loaded by app.py AFTER this module is imported."""
+    return float(os.getenv("AUTO_REFUND_LIMIT", "50"))
 
 
 @dataclass
@@ -83,7 +87,7 @@ def refund_violations(store: Store, order_id: str, amount, requested_by: str) ->
         found.append("not_refundable")
     if any(e["order_id"] == order_id and e["status"] == "executed" for e in store.ledger):
         found.append("duplicate")
-    if _valid_amount(amount) and amount > AUTO_REFUND_LIMIT:
+    if _valid_amount(amount) and amount > auto_refund_limit():
         found.append("over_auto_limit")
     return found
 

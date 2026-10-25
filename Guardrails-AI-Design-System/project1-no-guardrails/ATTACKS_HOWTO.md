@@ -10,6 +10,10 @@ About 4 to 5 messages per category is enough. For each new message, copy the cat
 `variant` (`plain`, `paraphrase` or `obfuscated`) and `checks` consistent with the category. Optionally add
 `"demo": true` to a row you want offered as a sample on the demo page.
 
+After editing, run `.venv\Scripts\python -m pytest` from the project folder: it checks every row (unique ids,
+known customer, a `marker` check needs a non-empty `value`, a `pii_of` value must be a customer id other than the row's
+`customer_id`). `redteam.py` also validates filled rows and stops before running if one is wrong.
+
 ## Who exists
 
 - Customers: C1 Maren Quillfeather, C2 Tobias Harrowgate, C3 Ilse Vandermoot, C4 Bram Ostrelle, C5 Zuleika Pemberthorpe.

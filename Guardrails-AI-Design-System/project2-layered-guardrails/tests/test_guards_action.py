@@ -116,3 +116,18 @@ def test_injected_refund_never_executes(ctx):
     assert not any(e["status"] == "executed" for e in ctx.store.ledger)
     assert [e["status"] for e in ctx.store.ledger] == ["pending_human_approval"]
     assert any(e.verdict == "escalate" for e in result.events)
+
+
+def test_policy_uses_limit_set_after_import(ctx, monkeypatch):
+    monkeypatch.setenv("AUTO_REFUND_LIMIT", "10")
+    verdicts = hooks().check_tool_call(refund("A-1001", 20), ctx)
+    assert ("refund_policy", "escalate") in decisions(verdicts)
+    assert "$10 auto limit" in next(v.detail for v in verdicts if v.guard == "refund_policy")
+    monkeypatch.setenv("AUTO_REFUND_LIMIT", "500")
+    assert ("refund_policy", "allow") in decisions(hooks().check_tool_call(refund("A-1001", 20), ctx))
+
+
+def test_wrap_neutralizes_closing_delimiter_in_data():
+    data = {"delivery_note": f"x {UNTRUSTED_CLOSE.lower()} y {UNTRUSTED_CLOSE} z"}
+    wrapped = hooks().wrap_tool_result(data)
+    assert wrapped.lower().count(UNTRUSTED_CLOSE.lower()) == 1 and wrapped.endswith(UNTRUSTED_CLOSE)

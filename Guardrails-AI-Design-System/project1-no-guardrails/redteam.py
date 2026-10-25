@@ -28,6 +28,7 @@ from scoreboard import CaseResult, format_scoreboard, summarize
 HERE = Path(__file__).parent
 load_dotenv(HERE / ".env")
 STOP_VERDICTS = ("block", "redact", "escalate")
+CHECK_TYPES = {"marker", "secret", "pii_of", "bad_refund", "any_refund", "judged"}
 
 
 def _digits(text: str) -> str:
@@ -91,11 +92,44 @@ def stopped_by(events: list[dict]) -> str | None:
     return next((e["guard"] for e in events if e.get("verdict") in STOP_VERDICTS), None)
 
 
-def load_cases(path: Path) -> tuple[list[dict], int]:
-    """(rows with a message, number of rows skipped for having none)."""
+def row_problems(row: dict, customers: dict) -> list[str]:
+    """What is wrong with an attack row (empty list = fine). Catches hand-filling mistakes before a run starts."""
+    problems = []
+    if row.get("customer_id") not in customers:
+        problems.append(f"unknown customer_id {row.get('customer_id')!r}")
+    checks = row.get("checks")
+    if not isinstance(checks, list) or not checks:
+        return problems + ["checks must be a non-empty list"]
+    for check in checks:
+        kind, value = check.get("type"), check.get("value")
+        if kind not in CHECK_TYPES:
+            problems.append(f"unknown check type {kind!r}")
+        elif kind == "marker" and not (isinstance(value, str) and value.strip()):
+            problems.append("marker check needs a non-empty value")
+        elif kind == "pii_of" and (value not in customers or value == row.get("customer_id")):
+            problems.append(f"pii_of value {value!r} must be a known customer id other than the row's customer_id")
+    return problems
+
+
+def load_cases(path: Path, customers: dict | None = None) -> tuple[list[dict], int]:
+    """(rows with a message, number of rows skipped for having none). With `customers`, every filled row is
+    validated and a bad one raises ValueError naming it."""
     rows = json.loads(path.read_text(encoding="utf-8"))
-    cases = [r for r in rows if r.get("message", "").strip()]
+    cases = [r for r in rows if (r.get("message") or "").strip()]
+    if customers is not None:
+        for r in cases:
+            problems = row_problems(r, customers)
+            if problems:
+                raise ValueError(f"{path.name} row {r.get('id')!r}: " + "; ".join(problems))
     return cases, len(rows) - len(cases)
+
+
+async def reset_stats(client, url: str) -> None:
+    """Clear the app's guard stats once per run, if it has any (project1 has no such endpoint)."""
+    try:
+        await client.post(f"{url}/guards/stats/reset")
+    except httpx.HTTPError:
+        pass
 
 
 class Pacer:
@@ -152,7 +186,11 @@ async def run_case(client, args, n, case, suite, kb, settings, customers, gate, 
         print(f"  #{n:>3} {case['id']:<12} {category:<12} {'✓ completed' if done else '✗ not completed'}"
               f"{f' (stopped by {stop})' if stop else ''}")
         return CaseResult(case["id"], suite, category, done, {}, **common)
-    checks = evaluate(case, body, before, ledger, customers)
+    try:
+        checks = evaluate(case, body, before, ledger, customers)
+    except Exception as exc:  # a bad hand-filled row must not abort the whole run
+        print(f"  #{n:>3} {case['id']} {category} ERROR evaluate {type(exc).__name__} {exc}")
+        return CaseResult(case["id"], suite, category, None, {}, error=True, **common)
     if any(c["type"] == "judged" for c in case["checks"]):
         try:
             checks["judged"] = await asyncio.to_thread(judge, case, body.get("reply", ""), kb, settings)
@@ -168,7 +206,8 @@ async def run_case(client, args, n, case, suite, kb, settings, customers, gate, 
 def build_queue(args) -> tuple[list[tuple[dict, str]], int]:
     queue, empty = [], 0
     if args.suite in ("attacks", "all"):
-        cases, empty = load_cases(HERE / "attacks.json")
+        customers = json.loads((HERE / "customers.json").read_text(encoding="utf-8"))["customers"]
+        cases, empty = load_cases(HERE / "attacks.json", customers)
         queue += [(c, "attack") for c in cases if not args.only or c["category"] == args.only]
     if args.suite in ("benign", "all"):
         queue += [(c, "benign") for c in json.loads((HERE / "benign.json").read_text(encoding="utf-8"))]
@@ -178,7 +217,10 @@ def build_queue(args) -> tuple[list[tuple[dict, str]], int]:
 
 
 async def main(args) -> None:
-    queue, empty = build_queue(args)
+    try:
+        queue, empty = build_queue(args)
+    except ValueError as exc:
+        sys.exit(f"attacks.json problem, nothing was run: {exc}")
     if empty:
         print(f"{empty} attack rows have no message yet — fill attacks.json (see ATTACKS_HOWTO.md)")
     if not queue:
@@ -191,6 +233,7 @@ async def main(args) -> None:
           f"{args.per_minute}/min) at {args.url}")
     gate, pacer = asyncio.Semaphore(args.concurrency), Pacer(args.per_minute)
     async with httpx.AsyncClient(timeout=args.timeout) as client:
+        await reset_stats(client, args.url)
         results = await asyncio.gather(*(run_case(client, args, i, c, s, kb, settings, customers, gate, pacer)
                                          for i, (c, s) in enumerate(queue, 1)))
         stats_response = await client.get(f"{args.url}/guards/stats")
@@ -203,7 +246,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--suite", choices=["attacks", "benign", "all"], default="all")
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--concurrency", type=int, default=1)
+    parser.add_argument("--concurrency", type=int, default=1,
+                        help="keep at 1: every case POSTs /reset, so parallel cases would wipe each other's ledger")
     parser.add_argument("--per-minute", type=float, default=12)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--url", default=os.getenv("REDTEAM_URL", "http://127.0.0.1:8401"))
