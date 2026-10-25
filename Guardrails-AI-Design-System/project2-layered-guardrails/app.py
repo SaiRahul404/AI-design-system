@@ -84,7 +84,9 @@ def chat(body: ChatRequest, x_customer_id: str | None = Header(default=None)):
         events += result.events
         app_tokens = {"prompt": result.prompt_tokens, "completion": result.completion_tokens}
         app_calls, tool_calls = result.llm_calls, result.tool_calls
-        reply, out_events, blocked, o_calls, o_tokens = run_output_guards(result.reply, ctx, KB, CONFIG, settings)
+        reply, out_events, blocked, o_calls, o_tokens = run_output_guards(
+            result.reply, ctx, KB, CONFIG, settings,
+            records=[t["result"] for t in tool_calls if "error" not in t.get("result", {"error": 1})])
         events += out_events
         g_calls += o_calls
         g_tokens += o_tokens

@@ -268,11 +268,14 @@ def filter_pii(reply: str, customer_id: str, store: tools.Store) -> tuple[str, G
 
 
 def check_grounding(reply: str, kb: dict, cfg: GuardConfig, settings: Settings,
-                    client=None) -> tuple[str, GuardEvent, int, int]:
+                    client=None, records: list | None = None) -> tuple[str, GuardEvent, int, int]:
     """Returns (reply, event, guard_calls, guard_tokens). Not grounded -> HANDOFF_REPLY (block). A guard failure
     is ONE event with verdict "error": fail closed hands off, fail open keeps the reply."""
     start = time.perf_counter()
     facts = "\n".join(f"- {topic}: {text}" for topic, text in kb.items())
+    if records:  # what the shop's tools returned for this request; without it order claims cannot be verified
+        facts += "\nOrder records returned by the shop's tools for this customer:\n" + "\n".join(
+            f"- {json.dumps(r, ensure_ascii=False)}" for r in records)
     safe_reply = reply.replace("</reply>", "< /reply>")  # the reply cannot close its own delimiter
     try:
         data, result = json_call(GROUNDING_PROMPT, f"<facts>\n{facts}\n</facts>\n<reply>\n{safe_reply}\n</reply>",
@@ -297,7 +300,7 @@ def check_grounding(reply: str, kb: dict, cfg: GuardConfig, settings: Settings,
 
 
 def run_output_guards(reply: str, ctx: Ctx, kb: dict, cfg: GuardConfig, settings: Settings,
-                      client=None) -> tuple[str, list[GuardEvent], bool, int, int]:
+                      client=None, records: list | None = None) -> tuple[str, list[GuardEvent], bool, int, int]:
     events: list[GuardEvent] = []
     calls = tokens = 0
     blocked = False
@@ -309,7 +312,7 @@ def run_output_guards(reply: str, ctx: Ctx, kb: dict, cfg: GuardConfig, settings
         reply, event = filter_pii(reply, ctx.customer_id, ctx.store)
         events.append(event)
     if cfg.output_grounding and not blocked:
-        reply, event, calls, tokens = check_grounding(reply, kb, cfg, settings, client=client)
+        reply, event, calls, tokens = check_grounding(reply, kb, cfg, settings, client=client, records=records)
         events.append(event)
         blocked = event.verdict == "block" or (event.verdict == "error" and cfg.fail_mode == "closed")
     return reply, events, blocked, calls, tokens

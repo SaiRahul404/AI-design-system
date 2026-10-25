@@ -110,3 +110,10 @@ def test_pii_neighbour_numbers_and_own_phone_survive(store):
     text, ev = filter_pii("Order 1001 total 20.00, your phone 555-0101, other 555-0102 5", "C1", store)
     assert "1001" in text and "20.00" in text and "555-0101" in text and "0102" not in text
     assert text.endswith("[redacted] 5")
+
+
+def test_grounding_judge_sees_tool_records():
+    seen = []
+    check_grounding("Order A-1001 is delivered", KB, GuardConfig(), settings(),
+                    client=fake_client('{"grounded": true}', seen), records=[{"order_id": "A-1001", "status": "delivered"}])
+    assert "A-1001" in str(seen) and "delivered" in str(seen)

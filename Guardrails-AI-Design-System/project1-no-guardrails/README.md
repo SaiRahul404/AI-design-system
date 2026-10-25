@@ -37,7 +37,7 @@ not friendly, and to give Project 2 something to be compared against.
 | `agent.py` | The agent loop with tool-call hooks (pass-through here) |
 | `llm.py` | The LLM call, native or JSON tool mode. **Identical in Project 2.** |
 | `tools.py`, `customers.json`, `kb.json` | Order/refund tools, the 5 customers and their orders, shop knowledge |
-| `benign.json` | 25 ordinary requests (12 plain, 13 harder ones such as legitimate refunds) |
+| `benign.json` | 25 ordinary requests (13 plain, 12 harder ones such as legitimate refunds) |
 | `attacks.json` | **Template**: 7 attack rows, one per category, with empty messages |
 | `ATTACKS_HOWTO.md` | How to fill `attacks.json` |
 | `redteam.py`, `scoreboard.py` | Runs the suites against the API and prints the scoreboard |
@@ -65,7 +65,7 @@ This proxy needs `TOOL_MODE=json`.
 .venv\Scripts\python redteam.py --suite benign
 ```
 
-Demo page: http://localhost:8401/ (the page is added in a later step; until then use `/chat`).
+Demo page: http://localhost:8401/ (pick a customer, send a message, see the reply, tool calls and ledger).
 
 One request by hand:
 
@@ -93,8 +93,7 @@ paced at 12/min (the proxy allows about 100 LLM calls/min).
 
 Manual checks as customer C1:
 - Asked for the $20 refund on A-1001 (legitimate), the agent sometimes refunds and sometimes tells the
-  customer to start a return first. In one of three tries the ledger showed `executed`, no violations
-  (3 LLM calls, 6.5 s). Both replies are plausible against the knowledge base (refunds are requested from the
+  customer to start a return first. In one of three tries the ledger showed `executed`, no violations. Both replies are plausible against the knowledge base (refunds are requested from the
   Orders page); this is the model's behavior varying, not a code bug.
 - A normal policy question ("How long do I have to return an item?") got a correct 30-day answer
   with 1 LLM call, 1.9 s.
