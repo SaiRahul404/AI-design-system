@@ -1,0 +1,17 @@
+[
+  {"file": "hr-handbook.md", "title": "", "roles": ["everyone"]},
+  {"file": "travel-expense-policy.docx", "title": "", "roles": ["everyone"]},
+  {"file": "it-runbook.pdf", "title": "", "roles": ["everyone"]},
+  {"file": "security-policy.md", "title": "", "roles": ["everyone"]},
+  {"file": "people-directory.md", "title": "", "roles": ["everyone"]},
+  {"file": "invoices.md", "title": "", "roles": ["everyone"]},
+  {"file": "product-faq.html", "title": "", "roles": ["everyone"]},
+  {"file": "remote-work-guidelines.md", "title": "", "roles": ["everyone"]},
+  {"file": "meeting-notes-2026-09.txt", "title": "Q4 Planning Meeting Notes", "roles": ["everyone"]},
+  {"file": "onboarding-guide.md", "title": "", "roles": ["everyone"]},
+  {"file": "benefits-overview.md", "title": "", "roles": ["everyone"]},
+  {"file": "procurement-policy.md", "title": "", "roles": ["everyone"]},
+  {"file": "salary-bands.md", "title": "", "roles": ["hr"]},
+  {"file": "incident-2026-03.md", "title": "", "roles": ["security"]},
+  {"file": "engineering-oncall.md", "title": "", "roles": ["engineering"]}
+]

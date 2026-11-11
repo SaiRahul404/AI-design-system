@@ -119,7 +119,8 @@ def _blocks(markdown: str):
             if current:
                 yield ("block", current)
                 current = []
-            yield ("heading", len(heading.group(1)), heading.group(2).strip(), line)
+            title = heading.group(2).strip().strip("*_").strip()  # PDF parsers emit "## **Title**"
+            yield ("heading", len(heading.group(1)), title, line)
         elif line.strip() == "" or line.strip() in {"---", "***", "___"}:
             if current:
                 yield ("block", current)

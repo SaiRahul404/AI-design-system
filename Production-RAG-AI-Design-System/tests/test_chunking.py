@@ -92,3 +92,8 @@ def test_embedding_text_headers():
     assert embedding_text("HR Handbook", ch, headers=False) == "26 weeks."
     bare = Chunk(id="y", ordinal=0, section_path="", text="hello", token_count=1)
     assert embedding_text("Notes", bare, headers=True) == "Notes\n\nhello"
+
+
+def test_bold_heading_markers_not_in_section_path():
+    chunks = chunk_markdown("d", "# **IT Runbook**\n\n## **Password Reset**\n\nReset at the portal.", 350)
+    assert chunks[-1].section_path == "IT Runbook > Password Reset"

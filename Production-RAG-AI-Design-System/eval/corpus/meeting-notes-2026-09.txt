@@ -1,0 +1,17 @@
+Q4 Planning Meeting - 18 September 2026
+
+Attendees: Elena Petrova, Tomas Garcia, Daniel Novak, Grace Okafor, Kenji Watanabe
+
+Decisions
+
+AirSense Pro will launch on 20 November 2026 at a price of 249 USD. It adds a radon sensor and a replaceable battery.
+
+The London team will move to Building C in January 2027. The current office lease ends on 31 January 2027.
+
+The hiring plan for Q4 is frozen at 12 new roles, mostly in Platform engineering.
+
+Action items
+
+Tomas Garcia to finalise the AirSense Pro launch checklist by 15 October.
+Grace Okafor to share the Building C seating plan by 1 December.
+Daniel Novak to present the 2027 budget in the November all-hands.
