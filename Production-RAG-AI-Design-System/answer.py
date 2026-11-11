@@ -144,6 +144,6 @@ class RagService:
 
         by_n = {b.n: b for b in blocks}
         citations = [{"n": n, "doc_id": by_n[n].doc_id, "title": by_n[n].title, "section_path": by_n[n].section_path,
-                      "chunk_ids": by_n[n].chunk_ids, "snippet": by_n[n].text[:200]} for n in valid]
+                      "chunk_ids": by_n[n].chunk_ids, "snippet": (by_n[n].match_text or by_n[n].text)[:200]} for n in valid]
         return self._finish(trace, {"answer": cleaned, "abstained": False, "reason": None,
                                     "standalone_question": standalone, "citations": citations})

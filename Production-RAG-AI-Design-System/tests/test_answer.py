@@ -104,3 +104,12 @@ def test_query_rewrites_before_retrieval():
                                  history=[{"role": "user", "content": "How many leave days do employees get?"}]))
     assert retriever.queries == ["How many leave days do contractors get?"]
     assert out["standalone_question"] == "How many leave days do contractors get?"
+
+
+def test_snippet_is_matched_chunk_not_neighbour(monkeypatch):
+    monkeypatch.setattr(db, "get_neighbours", lambda conn, doc, ords: {
+        -1: {"id": "c0", "text": "Previous section about passwords."}, 1: {"id": "c2", "text": "Next section."}})
+    svc, _ = _service([LEAVE], ["Employees get 24 days of annual leave [1]."])
+    out = svc.query(QueryRequest("A", [], "How many days off do I get?"))
+    assert out["citations"][0]["snippet"] == "Employees get 24 days of annual leave."
+    assert out["citations"][0]["chunk_ids"] == ["c0", "c1", "c2"]

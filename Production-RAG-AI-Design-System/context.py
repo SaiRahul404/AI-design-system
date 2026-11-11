@@ -23,6 +23,7 @@ class Block:
     text: str
     score: float
     ordinals: list[int] = field(default_factory=list)
+    match_text: str = ""  # the chunk that matched the question (text may also hold its neighbours)
 
 
 def build_context(cands, neighbours, settings) -> list[Block]:
@@ -39,7 +40,7 @@ def build_context(cands, neighbours, settings) -> list[Block]:
         if used + cost > settings.context_token_budget:
             continue
         score = c.rerank_score if c.rerank_score is not None else c.rrf
-        blocks.append(Block(0, c.doc_id, c.title, c.section_path, [c.chunk_id], c.text, score, [c.ordinal]))
+        blocks.append(Block(0, c.doc_id, c.title, c.section_path, [c.chunk_id], c.text, score, [c.ordinal], c.text))
         per_doc[c.doc_id] = per_doc.get(c.doc_id, 0) + 1
         used += cost
 
