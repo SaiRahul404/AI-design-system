@@ -15,7 +15,7 @@ def test_defaults(monkeypatch):
     _clear(monkeypatch)
     s = config.get_settings()
     assert s.max_chunk_tokens == 350
-    assert s.rerank_min_score == 0.2
+    assert s.rerank_min_score == 0.0
     assert s.hybrid is True
     assert s.qdrant_url == "http://localhost:6335"
     assert s.database_url == "postgresql://rag:rag@localhost:5440/rag"

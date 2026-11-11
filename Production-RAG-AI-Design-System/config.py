@@ -46,7 +46,7 @@ class Settings:
     candidates: int = 30
     rrf_k: int = 60
     rerank_top_n: int = 30
-    rerank_min_score: float = 0.2
+    rerank_min_score: float = 0.0  # calibrated: see README "Calibration"
     top_k: int = 6
     max_per_doc: int = 3
     neighbours: bool = True
