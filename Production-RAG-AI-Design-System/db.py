@@ -96,11 +96,12 @@ def get_chunks(conn, ids: list[str]) -> dict[str, dict]:
     return {r["id"]: r for r in rows}
 
 
-def get_neighbours(conn, doc_id: str, ordinals: list[int]) -> dict[int, str]:
+def get_neighbours(conn, doc_id: str, ordinals: list[int]) -> dict[int, dict]:
+    """Chunks of one document by position: {ordinal: {"id", "text"}}."""
     rows = conn.execute(
-        "SELECT ordinal, text FROM chunks WHERE doc_id = %s AND ordinal = ANY(%s)", (doc_id, list(ordinals))
+        "SELECT ordinal, id, text FROM chunks WHERE doc_id = %s AND ordinal = ANY(%s)", (doc_id, list(ordinals))
     ).fetchall()
-    return {r["ordinal"]: r["text"] for r in rows}
+    return {r["ordinal"]: {"id": r["id"], "text": r["text"]} for r in rows}
 
 
 # ---------- embedding cache ----------

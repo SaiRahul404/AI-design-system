@@ -46,7 +46,10 @@ def test_replace_chunks_and_neighbours(pg):
     rows = db.get_chunks(pg, [chunks[1].id])
     assert rows[chunks[1].id]["title"] == "Handbook"
     assert rows[chunks[1].id]["ordinal"] == 1
-    assert db.get_neighbours(pg, doc, [0, 2]) == {0: chunks[0].text, 2: chunks[2].text}
+    assert db.get_neighbours(pg, doc, [0, 2]) == {
+        0: {"id": chunks[0].id, "text": chunks[0].text},
+        2: {"id": chunks[2].id, "text": chunks[2].text},
+    }
     db.replace_chunks(pg, doc, chunks[:2])
     assert db.get_chunk_ids(pg, doc) == {chunks[0].id, chunks[1].id}
 
