@@ -94,3 +94,39 @@ def fake_openai_embeddings(dim: int = 4):
         return SimpleNamespace(data=data, usage=SimpleNamespace(total_tokens=len(input)))
 
     return SimpleNamespace(embeddings=SimpleNamespace(create=create)), calls
+
+
+class FakeSparse:
+    """Sparse vectors from hashed words (no model download); enough for unit tests."""
+
+    def _vec(self, text):
+        from embeddings import Sparse
+        counts: dict[int, float] = {}
+        for word in _words(text):
+            idx = int(hashlib.md5(word.encode()).hexdigest(), 16) % 100_000
+            counts[idx] = counts.get(idx, 0.0) + 1.0
+        return Sparse(sorted(counts), [counts[i] for i in sorted(counts)])
+
+    def embed(self, texts):
+        return [self._vec(t) for t in texts]
+
+    def embed_query(self, text):
+        return self._vec(text)
+
+
+class FakeStore:
+    """Returns fixed hit lists and records the filters it was searched with."""
+
+    def __init__(self, dense_hits=(), sparse_hits=()):
+        self.dense_hits = list(dense_hits)
+        self.sparse_hits = list(sparse_hits)
+        self.dense_calls: list = []
+        self.sparse_calls: list = []
+
+    def search_dense(self, vector, flt, limit):
+        self.dense_calls.append(flt)
+        return self.dense_hits[:limit]
+
+    def search_sparse(self, sparse, flt, limit):
+        self.sparse_calls.append(flt)
+        return self.sparse_hits[:limit]
