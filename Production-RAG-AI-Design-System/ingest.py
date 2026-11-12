@@ -21,6 +21,8 @@ from connectors import fetch as default_fetch
 from parsing import parse
 from vectorstore import PointIn
 
+EMBED_BATCH = 64
+
 
 @dataclass
 class IngestResult:
@@ -45,7 +47,9 @@ class Ingestor:
         key = f"{markdown}\n|chunk={self.settings.max_chunk_tokens}|headers={self.settings.context_headers}"
         return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
-    def process(self, doc_id: str) -> IngestResult:
+    def process(self, doc_id: str, on_progress=None) -> IngestResult:
+        """`on_progress()` is called after each embedding batch (the worker uses it as a job heartbeat)."""
+        on_progress = on_progress or (lambda: None)
         doc = db.get_document(self.conn, doc_id)
         if doc is None:
             raise PermanentError(f"document not found: {doc_id}")
@@ -76,8 +80,9 @@ class Ingestor:
         if existing and sorted(doc["indexed_roles"] or []) != sorted(roles):
             self.store.set_roles(doc_id, roles)  # kept chunks get the new roles too
 
-        if new:
-            texts = [embedding_text(title, c, self.settings.context_headers) for c in new]
+        for start in range(0, len(new), EMBED_BATCH):  # batch by batch, so a long ingest reports progress
+            batch = new[start:start + EMBED_BATCH]
+            texts = [embedding_text(title, c, self.settings.context_headers) for c in batch]
             dense_vecs = self.dense.embed(texts)
             sparse_vecs = self.sparse.embed(texts)
             self.store.upsert([
@@ -85,8 +90,9 @@ class Ingestor:
                     "tenant_id": doc["tenant_id"], "source_id": doc["source_id"], "doc_id": doc_id,
                     "roles": roles, "title": title, "section_path": c.section_path,
                 })
-                for c, d, s in zip(new, dense_vecs, sparse_vecs)
+                for c, d, s in zip(batch, dense_vecs, sparse_vecs)
             ])
+            on_progress()
         self.store.delete_chunks(sorted(stale))
         db.replace_chunks(self.conn, doc_id, chunks)
         db.update_document(self.conn, doc_id, status="ready", title=title, content_hash=content_hash,

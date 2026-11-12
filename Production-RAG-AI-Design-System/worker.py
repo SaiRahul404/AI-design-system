@@ -21,7 +21,7 @@ def run_once(conn, ingestor) -> bool:
     started = time.perf_counter()
     try:
         if job["kind"] == "ingest":
-            result = ingestor.process(job["doc_id"])
+            result = ingestor.process(job["doc_id"], on_progress=lambda: jobs.heartbeat(conn, job["id"]))
             detail = f"{result.outcome} +{result.added} -{result.removed} ={result.kept}"
         else:
             ingestor.delete(job["doc_id"])

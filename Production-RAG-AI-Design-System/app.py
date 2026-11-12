@@ -50,10 +50,14 @@ class QueryIn(BaseModel):
     source_ids: list[str] | None = None
 
 
-def _roles(raw: str | list[str] | None) -> list[str]:
-    items = raw.split(",") if isinstance(raw, str) else (raw or [])
+def _roles(raw: str | list[str]) -> list[str]:
+    """Roles given but empty ("", " , ", []) are an error, never a silent "everyone": that would publish
+    the document to the whole tenant. Omitting the field is the only way to get the "everyone" default."""
+    items = raw.split(",") if isinstance(raw, str) else raw
     roles = [r.strip() for r in items if r and r.strip()]
-    return roles or ["everyone"]
+    if not roles:
+        raise HTTPException(422, 'roles is empty; omit it for "everyone" or list at least one role')
+    return roles
 
 
 def create_app(services: Services | None = None) -> FastAPI:
@@ -83,10 +87,20 @@ def create_app(services: Services | None = None) -> FastAPI:
         path.write_bytes(data)
         return path
 
-    def accept(src: dict, title: str, uri_for, roles: list[str]) -> dict:
-        doc_id = db.create_document(conn, src["id"], src["tenant_id"], title, "pending", roles)
+    def accept(src: dict, name: str, title: str, uri_for, roles: list[str]) -> dict:
+        """Create the document, or UPDATE it when the source already has one with this name (same file
+        name, URL or text title). An update re-ingests incrementally: unchanged -> skipped, roles only ->
+        payload update, edited -> only the changed chunks are embedded."""
+        existing = db.find_document(conn, src["id"], name)
+        if existing:
+            doc_id = existing["id"]
+            db.update_document(conn, doc_id, roles=roles, status="pending", error=None,
+                               **({"title": title} if title else {}))
+        else:
+            doc_id = db.create_document(conn, src["id"], src["tenant_id"], title, "pending", roles, name=name)
         db.update_document(conn, doc_id, uri=str(uri_for(doc_id)))
-        return {"doc_id": doc_id, "job_id": jobs.enqueue(conn, "ingest", doc_id)}
+        return {"doc_id": doc_id, "job_id": jobs.enqueue(conn, "ingest", doc_id, src["tenant_id"]),
+                "updated": existing is not None}
 
     @app.post("/sources", status_code=201)
     def create_source(body: SourceIn):
@@ -103,18 +117,19 @@ def create_app(services: Services | None = None) -> FastAPI:
         data = await file.read()
         if len(data) > MAX_UPLOAD_BYTES:
             raise HTTPException(413, f"file larger than {MAX_UPLOAD_BYTES} bytes")
-        return accept(src, "", lambda doc_id: save_upload(doc_id, file.filename or "upload", data), _roles(roles))
+        filename = Path(file.filename or "upload").name or "upload"
+        return accept(src, filename, "", lambda doc_id: save_upload(doc_id, filename, data), _roles(roles))
 
     @app.post("/sources/{source_id}/text", status_code=202)
     def add_text(source_id: str, body: TextIn):
         src = owned_source(source_id, body.tenant_id, "text")
-        return accept(src, body.title, lambda doc_id: save_upload(doc_id, "text.md", body.text.encode("utf-8")),
-                      _roles(body.roles))
+        return accept(src, body.title, body.title,
+                      lambda doc_id: save_upload(doc_id, "text.md", body.text.encode("utf-8")), _roles(body.roles))
 
     @app.post("/sources/{source_id}/urls", status_code=202)
     def add_url(source_id: str, body: UrlIn):
         src = owned_source(source_id, body.tenant_id, "url")
-        return accept(src, "", lambda doc_id: body.url, _roles(body.roles))
+        return accept(src, body.url, "", lambda doc_id: body.url, _roles(body.roles))
 
     @app.get("/documents/{doc_id}")
     def get_document(doc_id: str, tenant_id: str = Query(...)):
@@ -123,12 +138,12 @@ def create_app(services: Services | None = None) -> FastAPI:
     @app.delete("/documents/{doc_id}", status_code=202)
     def delete_document(doc_id: str, tenant_id: str = Query(...)):
         owned_document(doc_id, tenant_id)
-        return {"job_id": jobs.enqueue(conn, "delete", doc_id)}
+        return {"job_id": jobs.enqueue(conn, "delete", doc_id, tenant_id)}
 
     @app.get("/jobs/{job_id}")
-    def get_job(job_id: int):
+    def get_job(job_id: int, tenant_id: str = Query(...)):
         job = jobs.get_job(conn, job_id)
-        if job is None:
+        if job is None or job["tenant_id"] != tenant_id:  # job ids are sequential: never show another tenant's
             raise HTTPException(404, "job not found")
         return job
 

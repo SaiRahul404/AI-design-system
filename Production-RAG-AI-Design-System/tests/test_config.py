@@ -35,3 +35,10 @@ def test_overrides_win(monkeypatch):
     monkeypatch.setenv("TOP_K", "9")
     assert config.get_settings(top_k=2).top_k == 2
     assert config.get_settings().replace(top_k=4).top_k == 4
+
+
+def test_acl_cannot_be_disabled_from_env(monkeypatch):
+    _clear(monkeypatch)
+    monkeypatch.setenv("ACL", "false")
+    assert config.get_settings().acl is True          # role filtering is not an env switch
+    assert config.get_settings(acl=False).acl is False  # only code (the ablation runner) can turn it off

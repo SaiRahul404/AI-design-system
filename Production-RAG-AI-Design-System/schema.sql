@@ -69,3 +69,9 @@ CREATE TABLE IF NOT EXISTS traces (
     latency_ms  int NOT NULL,
     cost_usd    double precision NOT NULL DEFAULT 0
 );
+
+-- v1.1 (review fixes): jobs are scoped to a tenant; documents have a stable name per source so a
+-- re-upload of the same file / URL / text title updates the document instead of duplicating it.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS tenant_id text;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS name text;
+CREATE INDEX IF NOT EXISTS documents_source_name ON documents (source_id, name);

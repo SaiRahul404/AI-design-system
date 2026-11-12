@@ -42,11 +42,18 @@ def get_source(conn, source_id: str) -> dict | None:
 
 # ---------- documents ----------
 
-def create_document(conn, source_id: str, tenant_id: str, title: str, uri: str, roles: list[str]) -> str:
+def create_document(conn, source_id: str, tenant_id: str, title: str, uri: str, roles: list[str],
+                    name: str | None = None) -> str:
+    """`name` identifies the document inside its source (file name, URL, or text title)."""
     return conn.execute(
-        "INSERT INTO documents (source_id, tenant_id, title, uri, roles) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-        (source_id, tenant_id, title, uri, list(roles)),
+        "INSERT INTO documents (source_id, tenant_id, title, uri, roles, name) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (source_id, tenant_id, title, uri, list(roles), name),
     ).fetchone()["id"]
+
+
+def find_document(conn, source_id: str, name: str) -> dict | None:
+    return conn.execute("SELECT * FROM documents WHERE source_id = %s AND name = %s ORDER BY updated_at LIMIT 1",
+                        (source_id, name)).fetchone()
 
 
 def get_document(conn, doc_id: str) -> dict | None:

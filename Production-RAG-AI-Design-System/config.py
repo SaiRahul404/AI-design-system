@@ -11,6 +11,9 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 _TRUE = {"1", "true", "yes", "on"}
+# Never read from the environment: a stray ACL=false in .env must not turn off role filtering in
+# production. Only code can override these (the eval ablation runner uses settings.replace(acl=False)).
+_CODE_ONLY = {"acl"}
 
 
 @dataclass(frozen=True)
@@ -88,6 +91,8 @@ def get_settings(**overrides) -> Settings:
     _load_env_file()
     values = {}
     for f in fields(Settings):
+        if f.name in _CODE_ONLY:
+            continue
         raw = os.getenv(f.name.upper())
         if raw is not None and raw.strip() != "":
             kind = type(f.default)
