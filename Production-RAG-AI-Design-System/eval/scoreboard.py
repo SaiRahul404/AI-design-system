@@ -18,6 +18,8 @@ COLUMNS = [
     ("p50 ms", "p50_ms", "{:.0f}"),
     ("p95 ms", "p95_ms", "{:.0f}"),
     ("$/q", "cost_per_q", "{:.4f}"),
+    ("errors", "errors", "{}"),          # cases that crashed: excluded from every mean above
+    ("judge err", "judge_errors", "{}"),  # answers the judge could not score: excluded from faithful/correct
 ]
 
 
@@ -26,12 +28,16 @@ def _mean(values) -> float | None:
     return mean(vals) if vals else None
 
 
-def summarize(config: str, cases: list[dict]) -> dict:
+def summarize(config: str, all_cases: list[dict]) -> dict:
+    """A partial run must not look perfect: crashed cases and judge failures are counted, not hidden."""
+    cases = [c for c in all_cases if "error" not in c]
     answerable = [c for c in cases if c["answerable"]]
     latencies = [c["latency_ms"] for c in cases if c.get("latency_ms") is not None]
     return {
         "config": config,
-        "cases": len(cases),
+        "cases": len(all_cases),
+        "errors": len(all_cases) - len(cases),
+        "judge_errors": sum(1 for c in cases if c.get("judge_error")),
         "recall@5": _mean(c["coverage@5"] for c in answerable),
         "mrr": _mean(c["mrr"] for c in answerable),
         "ndcg@10": _mean(c["ndcg@10"] for c in answerable),

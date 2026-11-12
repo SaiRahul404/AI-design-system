@@ -150,7 +150,10 @@ def main() -> int:
             try:
                 r = run_case(svc, tenant, case, doc_files, judge=not args.no_judge, judge_llm=svc.llm)
             except Exception as exc:  # noqa: BLE001 - one failing case must not stop the run
-                print(f"  {case['id']}: ERROR {type(exc).__name__}: {str(exc)[:150]}")
+                error = f"{type(exc).__name__}: {str(exc)[:150]}"
+                print(f"  {case['id']}: ERROR {error}")
+                case_results.append({"id": case["id"], "category": case["category"],
+                                     "answerable": case["answerable"], "error": error})
                 continue
             case_results.append(r)
             flag = "abstain" if r["abstained"] else "answer"

@@ -17,11 +17,11 @@ It was designed after reviewing a reference pipeline. It keeps that pipeline's g
 |---|---|
 | No evaluation; chunk size guessed | Golden set, retrieval and answer metrics, ablation runner, chunk-size sweep (below) |
 | Chunks up to 1,500 chars but clipped to 1,200 before the LLM | One `MAX_CHUNK_TOKENS` for chunking and context; nothing is ever clipped |
-| A threshold over scores on different scales; keyword-only hits dropped | One threshold, on the reranker score only (and calibrated: see below) |
+| A threshold over scores on different scales; keyword-only hits dropped | The reranker puts every candidate on one scale and orders them; keyword-only hits compete fairly. The score threshold was calibrated to 0 (see Calibration), so it no longer drops anything |
 | BM25 re-score without IDF; Postgres search needs every word | Qdrant sparse BM25 with IDF over the whole corpus |
 | `roles_allowed` stored but never enforced | Qdrant filter on tenant + roles in every search, with payload indexes |
-| Random point IDs; whole collection rebuilt on re-upload | Content-hash chunk IDs; only changed chunks are embedded, stale ones deleted |
-| Top 6 chunks sent anyway when nothing passes | Declines with a fixed message |
+| Random point IDs; whole collection rebuilt on re-upload | Re-uploading the same file name, URL or text title updates that document: content-hash chunk IDs mean only changed chunks are embedded and stale ones deleted; an unchanged file is skipped |
+| Top 6 chunks sent anyway when nothing passes, and nothing checks the answer | The top excerpts still reach the LLM (measured to be the better trade-off here), but the decision to decline is enforced: the model must answer only from them or reply with a fixed message, and the citation check turns any answer citing nothing it was given into a decline |
 | No check on answers | Citations validated; an answer citing nothing that was in the prompt becomes "not found" |
 | Follow-up questions searched as-is | Multi-turn questions rewritten into standalone questions first |
 
@@ -57,13 +57,13 @@ It was designed after reviewing a reference pipeline. It keeps that pipeline's g
 
 | Stage | File | What it does |
 |---|---|---|
-| Connectors | `connectors.py` | File, URL, pasted text behind one `fetch(kind, uri)`. 404 / too large / wrong type are `PermanentError` (no retry); timeouts and 5xx retry. |
+| Connectors | `connectors.py` | File, URL, pasted text behind one `fetch(kind, uri)`. URLs: http(s) only, private/loopback/link-local/metadata addresses refused (checked on every redirect hop), body streamed and cut off at 5 MB. 4xx / too large / wrong type are `PermanentError` (no retry); timeouts and 5xx retry. |
 | Parsing | `parsing.py` | PDF via pymupdf4llm, DOCX via python-docx, HTML via trafilatura: all to Markdown, headings and tables kept. |
 | Chunking | `chunking.py` | Heading starts a section; heading glued to its text; `Label:` records kept whole; paragraphs packed to 350 tokens; long text split at sentences, then words. |
-| Job queue | `jobs.py`, `worker.py` | Postgres table, `FOR UPDATE SKIP LOCKED`, backoff 2/4/8 s, 3 attempts, stale-job reclaim, one running job per document. |
+| Job queue | `jobs.py`, `worker.py` | Postgres table, `FOR UPDATE SKIP LOCKED`, backoff 2/4/8 s, 3 attempts, one running job per document. Workers heartbeat after every embedding batch; a job with no heartbeat for 10 min is requeued, or failed if it is out of attempts (a file that crashes the worker cannot loop forever). Job status is per tenant. |
 | Incremental ingest | `ingest.py` | Unchanged → skipped; roles-only change → payload update; changed → embed only new chunks, upsert before delete. |
 | Embeddings | `embeddings.py` | OpenAI `text-embedding-3-small` with a Postgres cache; fastembed BM25 sparse vectors. Each chunk is embedded with a context header `Title > Section`. |
-| Access control | `vectorstore.py: acl_filter()` | The only place search permissions are built: tenant must match AND roles must include the caller's role or `everyone`. |
+| Access control | `vectorstore.py: acl_filter()` | The only place search permissions are built: tenant must match AND roles must include the caller's role or `everyone`. It cannot be switched off from `.env` (only the eval ablation does it, in code). Uploads with an empty roles list are rejected rather than made public. |
 | Retrieval | `retrieval.py` | Dense and sparse searches in parallel, RRF, cross-encoder rerank, threshold. |
 | Context | `context.py` | Per-document cap, neighbouring chunks added (replaces overlap), token budget, best excerpt first and second-best last. |
 | Answer | `answer.py` | Standalone-question rewrite, grounded prompt, citation validation, three abstention reasons. |
@@ -85,7 +85,8 @@ copy .env.example .env                     # fill OPENAI_API_KEY, LITELLM_BASE_U
 curl -X POST localhost:8501/sources -H 'content-type: application/json' \
      -d '{"tenant_id":"acme","name":"Handbooks","kind":"file"}'                     # -> {"id": SRC}
 curl -X POST localhost:8501/sources/SRC/documents -F tenant_id=acme -F roles=everyone -F file=@handbook.pdf
-curl localhost:8501/jobs/JOB                                                         # queued -> done
+curl "localhost:8501/jobs/JOB?tenant_id=acme"                                       # queued -> done
+# upload handbook.pdf again (same name) -> same doc_id, "updated": true; only changed chunks re-embedded
 curl -X POST localhost:8501/query -H 'content-type: application/json' \
      -d '{"tenant_id":"acme","roles":["employee"],"question":"How many days off do I get?"}'
 curl "localhost:8501/traces/TRACE?tenant_id=acme"                                    # why it answered that
@@ -125,7 +126,9 @@ the caller may not see), latency. Retrieval metrics are taken on the candidates 
 
 All numbers: 50 golden cases, real `text-embedding-3-small` embeddings, `gpt-5.6-terra` answers,
 `gpt-5.6-sol` judge, measured on 2026-11-11. `$/q` shows 0 because LiteLLM prices are not configured
-(`PRICE_*` in `.env`).
+(`PRICE_*` in `.env`). The scoreboard also has `errors` and `judge err` columns: crashed cases and unscored answers
+are counted there and excluded from the means (all runs below: 0). The threshold was chosen on the same 50 cases it is
+scored on, so the 1.00s are in-sample.
 
 ### Calibration: the reranker threshold
 
